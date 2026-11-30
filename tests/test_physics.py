@@ -1,0 +1,132 @@
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from scipy.constants import c
+from scipy.integrate import quad
+from scipy.optimize import minimize_scalar
+
+from pyant import models
+
+ZENITH = np.array([0.0, 0.0, 1.0])
+APERTURE_RADIUS = 5.0
+
+
+@pytest.mark.parametrize(
+    ("beam", "params", "minima"),
+    [
+        (models.Airy(), models.AiryParams(ZENITH, c, APERTURE_RADIUS), [3.832, 7.016, 10.173]),
+        (
+            models.Cassegrain(),
+            models.CassegrainParams(ZENITH, c, APERTURE_RADIUS, 0.0),
+            [3.832, 7.016, 10.173],
+        ),
+        (
+            models.Cassegrain(),
+            models.CassegrainParams(ZENITH, c, APERTURE_RADIUS, APERTURE_RADIUS / 2),
+            [3.144, 7.183, 10.965],
+        ),
+    ],
+)
+def test_published_aperture_minima(beam, params, minima):
+    """Goldberg IL & McCulloch AW (1969), Applied Optics 8:1451-1458, Table I.
+
+    https://doi.org/10.1364/AO.8.001451
+    """
+
+    def gain_at(q):
+        # Table I uses q = 2*pi*radius*sin(theta)/wavelength, with wavelength 1 m here.
+        x = q / (2 * np.pi * APERTURE_RADIUS)
+        return beam.gain(np.array([x, 0.0, np.sqrt(1 - x**2)]), params)
+
+    for expected in minima:
+        result = minimize_scalar(gain_at, bounds=(expected - 0.2, expected + 0.2), method="bounded")
+        assert result.success
+        # The tabulated minima are rounded to three decimal places.
+        assert_allclose(result.x, expected, rtol=0, atol=0.0005)
+
+
+def test_annular_gain_matches_aperture_integral():
+    """Integrate the projected aperture chords to obtain the Fraunhofer field."""
+    outer, inner = 12.0, 3.6
+    x = np.array([0.0, 0.012, 0.035, 0.072])
+    k = np.array([x, np.zeros_like(x), np.sqrt(1 - x**2)])
+
+    def disk_field(radius, direction):
+        return quad(
+            lambda u: 4 * np.sqrt(radius**2 - u**2) * np.cos(2 * np.pi * u * direction),
+            0,
+            radius,
+        )[0]
+
+    area = np.pi * (outer**2 - inner**2)
+    peak_gain = 7
+    expected = [
+        peak_gain * ((disk_field(outer, xi) - disk_field(inner, xi)) / area) ** 2 for xi in x
+    ]
+    params = models.CassegrainParams(ZENITH, c, outer, inner)
+    assert_allclose(models.Cassegrain(peak_gain=peak_gain).gain(k, params), expected, rtol=2e-11)
+
+
+def test_gaussian_half_power_and_steered_boresight():
+    peak_gain = 6
+    radius, width_scaling = 2.0, 1.5
+    beam = models.Gaussian(peak_gain=peak_gain)
+    params = models.GaussianParams(ZENITH, ZENITH, c, radius, width_scaling)
+    # With a 1 m wavelength, the model's half-power angle is width_scaling / (4 * radius).
+    half_angle = width_scaling / (4 * radius)
+    eastward = np.array([np.sin(half_angle), 0.0, np.cos(half_angle)])
+    northward = np.array([0.0, np.sin(half_angle), np.cos(half_angle)])
+    # The beam accepts one unit direction per column.
+    k = np.column_stack((ZENITH, eastward, northward))
+    assert_allclose(beam.gain(k, params), [peak_gain, peak_gain / 2, peak_gain / 2])
+
+    tilted = np.array([1.0, 0.0, 1.0]) / np.sqrt(2)
+    pointings = np.column_stack((ZENITH, tilted))
+    steered = models.GaussianParams(
+        pointings,
+        np.array([[0, 0], [0, 0], [1, 1]]),
+        np.full(2, c),
+        np.full(2, radius),
+        np.full(2, width_scaling),
+    )
+    # Projected aperture area scales the peak by the cosine of the steering angle.
+    assert_allclose(beam.gain(pointings, steered), peak_gain * (ZENITH @ pointings))
+
+
+def test_rectangular_aperture_nulls_and_gain():
+    """Balanis CA (2016) Antenna Theory: Analysis and Design, 4th ed., section 12.5."""
+    width, height = 8.0, 4.0
+    x = np.array([0.0, 1 / width, 0.0])
+    y = np.array([0.0, 0.0, 1 / height])
+    k = np.array([x, y, np.sqrt(1 - x**2 - y**2)])
+    params = models.FiniteCylindricalParabolaParams(ZENITH, c, height, width, width)
+    # At a 1 m wavelength the first nulls are at direction cosines 1/width and 1/height.
+    expected = [4 * np.pi * width * height, 0.0, 0.0]
+    assert_allclose(models.FiniteCylindricalParabola().gain(k, params), expected, atol=1e-12)
+
+
+def test_phased_aperture_nulls_shift_by_the_applied_phase_gradient():
+    width = 8.0
+    steering = 0.25
+    x = steering + np.array([0.0, 1 / width, -1 / width])
+    k = np.array([x, np.zeros_like(x), np.sqrt(1 - x**2)])
+    # With zero depth there is no geometric spillover. The model includes cos(phi)**2.
+    params = models.PhasedFiniteCylindricalParabolaParams(
+        ZENITH, c, 4.0, width, width, steering, 0.0
+    )
+    peak_gain = 12
+    beam = models.PhasedFiniteCylindricalParabola(peak_gain=peak_gain)
+    expected = [peak_gain * (1 - steering**2), 0.0, 0.0]
+    assert_allclose(beam.gain(k, params), expected, atol=1e-12)
+
+
+@pytest.mark.parametrize(("method", "power"), [("linear", 1), ("cubic_spline", 3)])
+def test_measured_pattern_interpolation(method, power):
+    angles = np.array([0.0, 10.0, 20.0, 30.0])
+    beam = models.MeasuredAzimuthallySymmetric(angles, (angles / 10) ** power, method)
+    params = models.MeasuredAzimuthallySymmetricParams(ZENITH)
+    query = np.array([0.0, 5.0, 20.0, 25.0, 35.0])
+    theta = np.radians(query)
+    k = np.array([np.sin(theta), np.zeros_like(theta), np.cos(theta)])
+    assert_allclose(beam.gain(k, params)[:-1], (query[:-1] / 10) ** power, atol=1e-12)
+    assert np.isnan(beam.gain(k[:, -1], params))

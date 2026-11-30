@@ -1,10 +1,4 @@
-#!/usr/bin/env python
-
-"""
-Test basic Beam
-"""
-
-import unittest
+"""Test basic Beam."""
 
 import pyant
 
@@ -14,12 +8,5 @@ class MockBeam(pyant.Beam):
         pass
 
 
-class TestBeam(unittest.TestCase):
-
-    def make_test_beam(self):
-        beam = MockBeam()
-        return beam
-
-    def test_init(self):
-        beam = self.make_test_beam()
-        beam.gain()
+def test_init():
+    MockBeam().gain()

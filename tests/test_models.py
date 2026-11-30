@@ -1,15 +1,13 @@
-#!/usr/bin/env python
-
 """
 Test beam models
 """
 
-import pytest
 import numpy as np
 import numpy.testing as nt
+import pytest
+import spacecoords.spherical as sph
 
 import pyant
-import spacecoords.spherical as sph
 
 grp_num = 10
 ant_num = 5
