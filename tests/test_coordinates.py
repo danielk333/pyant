@@ -1,6 +1,9 @@
+from itertools import pairwise
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
+from scipy.integrate import quad
 
 from pyant import Beam, beams, models, utils
 from pyant.types import SizeError
@@ -57,3 +60,23 @@ def test_circular_array_clips_square_lattice_to_radius():
     # The offset lattice has four points at radius sqrt(0.5). The next ring is outside 1 m.
     expected = [(-0.5, -0.5, 0.0), (-0.5, 0.5, 0.0), (0.5, -0.5, 0.0), (0.5, 0.5, 0.0)]
     assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize("length_scale", [1.0, 100.0], ids=["metres", "centimetres"])
+def test_archimedean_spiral_uses_equal_arc_lengths(length_scale):
+    antenna_count = 30
+    spacing = 2.0 * length_scale
+    radial_growth = 1.25 * length_scale
+    beam = beams.equidistant_archimedian_spiral(antenna_count, spacing, radial_growth)
+    east, north, up = beam.antennas[:, 0, :]
+    assert_allclose(up, 0.0)
+    assert_allclose(beam.antennas[:, 0, 0], 0.0)
+    # Recover the unwrapped angle from the actual antenna positions.
+    theta = np.unwrap(np.arctan2(east, north))
+    assert_allclose(np.hypot(east, north), radial_growth * theta)
+    # Numerically integrate the speed along each interval as an independent reference.
+    lengths = [
+        quad(lambda angle: np.hypot(radial_growth, radial_growth * angle), lower, upper)[0]
+        for lower, upper in pairwise(theta)
+    ]
+    assert_allclose(lengths, np.full(antenna_count - 1, spacing), rtol=1e-12)

@@ -16,17 +16,16 @@
 # # Antenna array gain
 
 
-# import time
+import matplotlib.pyplot as plt
 import numpy as np
 import scipy.constants as const
-import matplotlib.pyplot as plt
-import pyant
 
+import pyant
 
 antenna_num = 100
 beam = pyant.beams.arrays.equidistant_archimedian_spiral(
     antenna_num=antenna_num,
-    arc_separation=1.1,
+    arc_separation=5.5,  # Metres along the spiral.
     range_coefficient=5.0,
 )
 param = pyant.models.ArrayParams(
