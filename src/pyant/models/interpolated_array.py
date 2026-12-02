@@ -1,22 +1,20 @@
-#!/usr/bin/env python
-
+import copy
 from dataclasses import dataclass
 from typing import ClassVar
-import copy
 
 import numpy as np
 import scipy.interpolate
 
 from ..beam import Beam, get_and_validate_k_shape
-from . import array
 from ..types import (
     NDArray_3,
     NDArray_3xN,
-    NDArray_N,
     NDArray_M,
     NDArray_MxN,
+    NDArray_N,
     Parameters,
 )
+from . import array
 
 
 def plane_wave_compund(kp, r):
@@ -49,18 +47,18 @@ class InterpolatedArrayParams(Parameters):
 
 
 class InterpolatedArray(Beam[InterpolatedArrayParams]):
-    """Interpolated gain pattern of array and each subgroup.
-    DOES NOT REPRODUCE COMPLEX VOLTAGES.
+    """Interpolated array power gain and complex voltages for selected channels.
 
-    Assumes that the gain as a function of the incoming/outgoing wave vector
-    and pointing vector can be substituted by
+    The array factor depends on the wave and pointing directions through
     $\\mathbf{q} = \\mathbf{k} - \\mathbf{p}$, turning the 4D problem
-    into a 3D problem. Because of how the plane wave equation scales with
-    wavelength one can *not* use different frequencies with the same
-    interpolation. As complex voltages are not interpolated, one cannot
-    set polarization or change the antenna element. Mutual coupling is not
-    supported. Only scaling can be set freely. If the pointing is fixed
-    the problem is again a 2D one and a 2D interpolation can be made.
+    into a 3D problem. Each table uses a fixed frequency, polarization and
+    antenna element pattern. Use an array without mutual coupling. A 2D table
+    uses a fixed pointing direction. Evaluate the element pattern on the
+    upper hemisphere.
+
+    Each cached channel interpolates the response relative to the mean
+    position of its antennas. The phase from that position is evaluated
+    analytically at lookup.
 
     """
 
@@ -71,6 +69,8 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         self.interpolated = None
         self.interpolated_antenna = None
         self.interpolated_channels = None
+        self.channel_centers = None
+        self._gain_scale = 1.0
 
     def copy(self):
         """Return a copy of the current instance."""
@@ -79,7 +79,9 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         bm.interp_dims = self.interp_dims
         bm.interpolated = copy.deepcopy(self.interpolated)
         bm.interpolated_antenna = copy.deepcopy(self.interpolated_antenna)
-        bm.interpolated_channels = [copy.deepcopy(x) for x in self.interpolated_channels]
+        bm.interpolated_channels = copy.deepcopy(self.interpolated_channels)
+        bm.channel_centers = copy.deepcopy(self.channel_centers)
+        bm._gain_scale = self._gain_scale
         return bm
 
     def save(self, fname):
@@ -89,27 +91,31 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
             if self.interpolated_channels[ind] is not None
         }
         datas["interpolated"] = self.interpolated
-        datas["interpolated_antenna"] = self.interpolated_antenna
-        datas.update(
-            dict(
-                channels=np.int64(self.channels),
-                interp_dims=self.interp_dims,
-            )
-        )
+        datas["interpolated_element_response"] = self.interpolated_antenna
+        datas["channels"] = np.int64(self.channels)
+        datas["channel_centers"] = self.channel_centers
+        datas["interp_dims"] = self.interp_dims
+        datas["gain_scale"] = self._gain_scale
         np.savez(fname, **datas)
 
     def load(self, fname):
-        data = np.load(fname, allow_pickle=True)
-        self.channels = data["channels"]
-        self.interp_dims = data["interp_dims"]
+        with np.load(fname, allow_pickle=True) as data:
+            channels = int(data["channels"])
+            channel_centers = data["channel_centers"]
+            interp_dims = int(data["interp_dims"])
+            channel_keys = [f"interp_chan{ind}" for ind in range(channels)]
+            channel_interpolators = [data[key].item() if key in data else None for key in channel_keys]
+            total_interpolator = data["interpolated"].item()
+            element_interpolator = data["interpolated_element_response"].item()
+            gain_scale = float(data["gain_scale"])
 
-        self.interpolated_channels = [None] * self.channels
-        for ind in range(self.channels):
-            if f"interp_chan{ind}" not in data:
-                continue
-            self.interpolated_channels[ind] = data[f"interp_chan{ind}"].item()
-        self.interpolated = data["interpolated"].item()
-        self.interpolated_antenna = data["interpolated_antenna"].item()
+        self.channels = channels
+        self.channel_centers = channel_centers
+        self.interp_dims = interp_dims
+        self.interpolated_channels = channel_interpolators
+        self.interpolated = total_interpolator
+        self.interpolated_antenna = element_interpolator
+        self._gain_scale = gain_scale
 
     def generate_interpolation(
         self,
@@ -123,26 +129,21 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
 
         Parameters
         ----------
-        channels
-            Index for which channels to save interpolations from.
+        interpolate_channels
+            Indices of channels for which to cache complex voltages.
 
         """
         if not isinstance(beam, array.Array):
             raise TypeError(f"Can only interpolate Array, not '{type(beam)}'")
 
-        if parameters.size is None:
-            raise ValueError(
-                "Can only plot beam with scalar parameters -"
-                f"dont know which of the {parameters.size} options to pick"
-            )
+        if parameters.size() is not None:
+            raise ValueError("Can only interpolate an array with scalar parameters")
+        if beam.mutual_coupling_matrix is not None:
+            raise ValueError("InterpolatedArray does not support mutual coupling")
 
-        if "pointing" not in parameters.keys:
-            p = np.array([0, 0, 1], dtype=np.float64)
-        else:
-            p = parameters.pointing  # type: ignore
+        p = parameters.pointing
 
-        # Transfer meta-data and parameters
-        self.channels = beam.channels
+        gain_scale = beam.scaling_factor / beam.antenna_number
         pol = parameters.polarization
 
         wavelength = scipy.constants.c / parameters.frequency
@@ -156,127 +157,95 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         k[0, :] = xv.reshape(1, size_k)
         k[1, :] = yv.reshape(1, size_k)
         xy2 = k[0, :] ** 2 + k[1, :] ** 2
-        inds = xy2 <= cmin
-        k[2, inds] = np.sqrt(1 - xy2[inds])
-        k[2, np.logical_not(inds)] = 0
+        visible = xy2 <= 1.0
+        k[2, :] = np.sqrt(np.maximum(1 - xy2, 0))
 
+        grid: tuple[NDArray_N, ...]
         if len(resolution) == 2:
-            size = size_k
             kp = k[:, :] - p[:, None]
-            kpx = kx - p[0]
-            kpy = ky - p[1]
-            self.interp_dims = 2
+            grid = (kx - p[0], ky - p[1])
+            inds = visible
         else:
             size = np.prod(resolution)
-            kpx = np.linspace(-2.0, 2.0, num=resolution[0])
-            kpy = np.linspace(-2.0, 2.0, num=resolution[1])
-            kpz = np.linspace(-2.0, 2.0, num=resolution[2])
-            xv, yv, zv = np.meshgrid(kpx, kpy, kpz, sparse=False, indexing="ij")
-            kp = np.empty((3, size), dtype=np.float64)
-            kp[0, :] = xv.reshape(1, size)
-            kp[1, :] = yv.reshape(1, size)
-            kp[2, :] = zv.reshape(1, size)
+            grid = tuple(np.linspace(-2.0, 2.0, num=n) for n in resolution)
+            kp = np.array(np.meshgrid(*grid, indexing="ij")).reshape(3, size)
+            inds = slice(None)
 
-            xy2 = kp[0, :] ** 2 + kp[1, :] ** 2
-
-            norm = np.linalg.norm(kp, axis=0)
-            inds = norm <= 2.0
-            self.interp_dims = 3
-
+        size = kp.shape[1]
         sum_psi = np.zeros((size,), dtype=np.complex128)
-        g_subgrp = np.zeros((size,), dtype=np.float64)
-        self.interpolated_channels = [None] * self.channels
-        self.interpolated = None
-        self.interpolated_antenna = None
-
-        psi = np.zeros(
-            (self.channels, size),
-            dtype=np.complex128,
+        channel_interpolators: list[scipy.interpolate.RegularGridInterpolator | None] = (
+            [None] * beam.channels
         )
-        # r in meters, divide by lambda
-        for i in range(self.channels):
-            if isinstance(beam.antennas, list):
-                grp = beam.antennas[i][:, :].T
-            else:
-                grp = beam.antennas[:, :, i].T
-            subg_response = plane_wave_compund(kp[:, inds], grp / wavelength)
-            psi[i, inds] = subg_response.sum(axis=0).T
-
-        ant_response = beam.antenna_element(k, pol)
-
-        # broadcast over input polarization
-        ant_response = ant_response[:, :] * pol[:, None]
-
-        # align according to receiving polarizations
-        lin_pol_check = np.abs(beam.polarization) < 1e-6
-        if not np.any(lin_pol_check):
-            pol_comp = beam.polarization[0] * beam.polarization[1].conj()
-            pol_comp = pol_comp.conj() / np.abs(pol_comp)
-            ant_response[0, ...] *= pol_comp
-
-        # coherent intergeneration over polarization
-        ant_response = np.abs(np.sum(ant_response, axis=0)).astype(np.float64)
-        self.interpolated_antenna = scipy.interpolate.RegularGridInterpolator(
+        channel_centers = np.zeros((beam.channels, 3))
+        pol_grid = np.broadcast_to(pol[:, None], (2, int(np.count_nonzero(visible))))
+        element = beam.antenna_element(k[:, visible], pol_grid)
+        ant_response = np.zeros(size_k, dtype=np.complex128)
+        ant_response[visible] = beam.polarization.conj() @ (element * pol_grid)
+        element_interpolator = scipy.interpolate.RegularGridInterpolator(
             (kx, ky),
             ant_response.reshape(*resolution[:2]),
             bounds_error=False,
         )
 
-        for i in range(self.channels):
-            g_subgrp[inds] = np.abs(psi[i, inds])
-            # coherent intergeneration over channels
-            sum_psi[inds] += psi[i, inds]
-
+        sample_q = kp[:, inds]
+        for i in range(beam.channels):
+            grp = beam.antennas[i] if isinstance(beam.antennas, list) else beam.antennas[:, :, i]
+            positions = grp.T / wavelength
             if interpolate_channels is None or i not in interpolate_channels:
+                sum_psi[inds] += plane_wave_compund(sample_q, positions).sum(axis=0)
                 continue
 
-            if len(resolution) == 2:
-                self.interpolated_channels[i] = scipy.interpolate.RegularGridInterpolator(
-                    (kpx, kpy),
-                    g_subgrp.reshape(*resolution[:2]),
-                    bounds_error=False,
-                )
-            else:
-                self.interpolated_channels[i] = scipy.interpolate.RegularGridInterpolator(
-                    (kpx, kpy, kpz),
-                    g_subgrp.reshape(*resolution),
-                    bounds_error=False,
-                )
-        g = np.abs(sum_psi).astype(np.float64)
-        if len(resolution) == 2:
-            self.interpolated = scipy.interpolate.RegularGridInterpolator(
-                (kpx, kpy),
-                g.reshape(*resolution[:2]),
+            # Translating a channel adds a common phase to its antenna responses.
+            center = positions.sum(axis=0) / max(1, len(positions))
+            channel_centers[i] = center
+            response = plane_wave_compund(sample_q, positions - center).sum(axis=0)
+            center_phase = 2 * np.pi * np.einsum("i,in->n", center, sample_q)
+            sum_psi[inds] += response * np.exp(1j * center_phase)
+            channel_response = np.zeros(size, dtype=np.complex128)
+            channel_response[inds] = response
+            channel_interpolators[i] = scipy.interpolate.RegularGridInterpolator(
+                grid,
+                channel_response.reshape(resolution),
                 bounds_error=False,
             )
-        else:
-            self.interpolated = scipy.interpolate.RegularGridInterpolator(
-                (kpx, kpy, kpz),
-                g.reshape(*resolution),
-                bounds_error=False,
-            )
+        total_interpolator = scipy.interpolate.RegularGridInterpolator(
+            grid,
+            np.abs(sum_psi).reshape(resolution),
+            bounds_error=False,
+        )
+        self.channels = beam.channels
+        self.interp_dims = len(resolution)
+        self.channel_centers = channel_centers
+        self.interpolated_channels = channel_interpolators
+        self.interpolated = total_interpolator
+        self.interpolated_antenna = element_interpolator
+        self._gain_scale = gain_scale
 
-    def channel_gain(
-        self, k: NDArray_3xN | NDArray_3, parameters: InterpolatedArrayParams, channels=None
+    def channel_signals(
+        self,
+        k: NDArray_3xN | NDArray_3,
+        parameters: InterpolatedArrayParams,
+        channels: list[int] | None = None,
     ) -> NDArray_MxN | NDArray_M:
-        """Interpolated gain of each channel.
+        """Return the interpolated complex channel voltages after polarization projection.
 
         Parameters
         ----------
-        channels : optional, list of int
-            Index for which channels to get gains from. If none, get all available.
+        channels
+            Channel indices in the desired output order. By default, return every
+            channel in array order. Channels without a cached response return NaN.
 
         Returns
         -------
         numpy.ndarray
-            `(c,num_k)` ndarray where `c` is the number of channels
-            requested and `num_k` is the number of input wave vectors.
-            If `num_k = 1` the returned ndarray is `(c,)`.
+            A complex array with shape `(c,)` for a single direction and scalar
+            parameters, or `(c, n)` for vectorized directions or parameters.
         """
         size = parameters.size()
         k_len = get_and_validate_k_shape(size, k)
-        if k_len == 0:
-            return np.empty((self.channels, 0), dtype=k.dtype)
+        channel_indices = range(self.channels) if channels is None else channels
+        if k_len == 0 or size == 0:
+            return np.empty((len(channel_indices), 0), dtype=np.complex128)
 
         p = parameters.pointing
 
@@ -291,25 +260,19 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
             kpn = kn - p
         g_size = kpn.shape[1] if len(kpn.shape) > 1 else 1
 
-        if channels is None:
-            channels = np.arange(self.channels)
-        gains = np.full((len(channels), g_size), np.nan, dtype=np.float64)
-
-        for ind, ci in enumerate(channels):
-            if self.interpolated_channels[ci] is None:
-                continue
-            if self.interp_dims == 3:
-                gains[ind, :] = self.interpolated_channels[ci](kpn[:3, ...].T)
-            else:
-                gains[ind, :] = self.interpolated_channels[ci](kpn[:2, ...].T)
+        signals = np.full((len(channel_indices), g_size), np.nan, dtype=np.complex128)
+        offsets = kpn[: self.interp_dims, ...].T
+        for ind, ci in enumerate(channel_indices):
+            interpolator = self.interpolated_channels[ci]
+            if interpolator is not None:
+                center_phase = 2 * np.pi * np.einsum("i,i...->...", self.channel_centers[ci], kpn)
+                signals[ind, :] = interpolator(offsets) * np.exp(1j * center_phase)
 
         ant_response = self.interpolated_antenna(kn[:2, ...].T)
-
-        gains = gains * ant_response[None, :]
+        signals *= ant_response[None, :]
         if len(kpn.shape) == 1:
-            gains = gains.reshape(gains.shape[:-1])
-
-        return gains
+            return signals[:, 0]
+        return signals
 
     def gain(
         self,
@@ -319,8 +282,8 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         """Gain of the antenna array."""
         size = parameters.size()
         k_len = get_and_validate_k_shape(size, k)
-        if k_len == 0:
-            return np.empty((self.channels, 0), dtype=k.dtype)
+        if k_len == 0 or size == 0:
+            return np.empty((0,), dtype=np.float64)
         scalar_output = size is None and k_len is None
 
         p = parameters.pointing
@@ -343,7 +306,7 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
 
         ant_response = self.interpolated_antenna(kn[:2, ...].T)
 
-        g = g * ant_response
+        g = (g * np.abs(ant_response))**2 * self._gain_scale
         if scalar_output:
             g = g[0]
         return g

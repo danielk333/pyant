@@ -16,10 +16,12 @@
 # # Interpolated Antenna array gain
 
 import time
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
 import scipy.constants
 import spacecoords.spherical as sph
+
 import pyant
 
 # +
@@ -69,7 +71,7 @@ interp_param = pyant.models.InterpolatedArrayParams(
 )
 start_time = time.time()
 interp_beam.generate_interpolation(
-    beam, param, resolution=(400, 400), min_elevation=60.0, interpolate_channels=[0]
+    beam, param, resolution=(400, 400), min_elevation=60.0, interpolate_channels=[0, 1]
 )
 generate_time = time.time() - start_time
 print(f"Interpolation generate: {generate_time:.1e} seconds")
@@ -77,10 +79,18 @@ print(f"Interpolation generate: {generate_time:.1e} seconds")
 # +
 k = sph.sph_to_cart(np.array([20.0, 75.0, 1.0]), degrees=True)
 
-subarray_gains = interp_beam.channel_gain(k, interp_param)
+channel0, channel1 = interp_beam.channel_signals(k, interp_param, channels=[0, 1])
+cross_response = channel1 * channel0.conj()
+baseline_phase_deg = np.angle(cross_response, deg=True)
+direct0, direct1 = beam.channel_signals(k, param)[:2]
+direct_cross_response = direct1 * direct0.conj()
+phase_error_deg = np.angle(cross_response * direct_cross_response.conj(), deg=True)
 array_gains = interp_beam.gain(k, interp_param)
 print(f"{k=}")
-print(f"{subarray_gains[0]=}")
+print(f"{channel0=}")
+print(f"{channel1=}")
+print(f"{baseline_phase_deg=}")
+print(f"{phase_error_deg=}")
 print(f"{array_gains=}")
 
 # +

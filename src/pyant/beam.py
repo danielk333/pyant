@@ -14,7 +14,7 @@ def get_and_validate_k_shape(param_size: int | None, k: NDArray_3xN | NDArray_3)
     """
     k_len = k.shape[1] if len(k.shape) > 1 else None
 
-    if len(k.shape) > 2 or k.shape[0] != 3:
+    if k.ndim not in (1, 2) or k.shape[0] != 3:
         raise SizeError(f"k vector shape cannot be {k.shape}")
 
     if param_size is not None and k_len is not None and param_size != k_len:
@@ -23,9 +23,7 @@ def get_and_validate_k_shape(param_size: int | None, k: NDArray_3xN | NDArray_3)
 
 
 class Beam(ABC, Generic[P]):
-    """Defines the radiation pattern, i.e gain, of a radar. Gain here means
-    amplification of the electromagnetic wave amplitude when transferred to a
-    complex voltage amplitude.
+    """Defines the radiation pattern of a radar as linear power gain.
 
     Notes
     ------
@@ -56,14 +54,12 @@ class Beam(ABC, Generic[P]):
         raise NotImplementedError("")
 
     def normalize(self, parameters: P) -> NDArray_N | float:
-        """Calculate the normalization factor for converting converting a arbitrarily scaled
-        morphology to directive gain
-        """
+        """Calculate the factor that converts a scaled pattern to directive gain."""
         raise NotImplementedError("")
 
     @abstractmethod
     def gain(self, k: NDArray_3xN | NDArray_3, parameters: P) -> NDArray_N | float:
-        """Return the gain in the given direction. This method should be
+        """Return the linear power gain in the given direction. This method should be
         vectorized in the `k` variable.
 
         Parameters
@@ -90,7 +86,7 @@ class Beam(ABC, Generic[P]):
         parameters: P,
         degrees: bool = False,
     ) -> NDArray_N | float:
-        """Return the gain in the given direction.
+        """Return the linear power gain in the given direction.
 
         Parameters
         ----------
@@ -102,8 +98,7 @@ class Beam(ABC, Generic[P]):
             A dataclass with the parameters needed to calculate the gain
         degrees
             If :code:`True` all input/output angles are in degrees,
-            else they are in radians. Defaults to instance
-            settings :code:`self.radians`.
+            else they are in radians. The default is radians.
 
         Returns
         -------

@@ -21,20 +21,18 @@ class InterpolatedParams(Parameters):
 
 
 class Interpolated(Beam[InterpolatedParams]):
-    """Interpolated gain pattern. Does not assume any effect on pointing."""
+    """Interpolate a beam's linear power gain at fixed model parameters."""
 
     def __init__(self):
         super().__init__()
         self.interpolated = None
         self.interpolation_method = None
-        self._call_kw = None
 
     def copy(self):
         """Return a copy of the current instance."""
         bm = Interpolated()
         bm.interpolated = copy.deepcopy(self.interpolated)
         bm.interpolation_method = self.interpolation_method
-        bm._call_kw = copy.deepcopy(self.interpolated)
         return bm
 
     def generate_interpolation(
@@ -49,11 +47,8 @@ class Interpolated(Beam[InterpolatedParams]):
         if not isinstance(beam, Beam):
             raise TypeError(f"Can only interpolate Beam, not '{type(beam)}'")
 
-        if parameters.size is None:
-            raise ValueError(
-                "Can only plot beam with scalar parameters -"
-                f"dont know which of the {parameters.size} options to pick"
-            )
+        if parameters.size() is not None:
+            raise ValueError("Can only interpolate a beam with scalar parameters")
 
         if "pointing" not in parameters.keys:
             pointing = np.array([0, 0, 1], dtype=np.float64)
@@ -61,17 +56,15 @@ class Interpolated(Beam[InterpolatedParams]):
             pointing = parameters.pointing  # type: ignore
 
         cmin = np.cos(np.radians(min_elevation))
-        S, K, k, inds, kx, ky = compute_k_grid(pointing, resolution, centered, cmin)
+        S, _, k, inds, kx, ky = compute_k_grid(pointing, resolution, centered, cmin)
         S = np.zeros_like(S)
         S[inds] = beam.gain(k[:, inds], parameters)
 
-        self._call_kw = {}
         if interpolation_method == "linear":
             self.interpolated = scipy.interpolate.LinearNDInterpolator(k[:2, :].T, S)
         elif interpolation_method == "bivariate_spline":
             S = S.reshape(resolution, resolution)
-            self._call_kw["grid"] = False
-            self.interpolated = scipy.interpolate.RectBivariateSpline(kx, ky, S.T)
+            self.interpolated = scipy.interpolate.RectBivariateSpline(kx, ky, S)
 
         else:
             raise ValueError(
@@ -84,9 +77,13 @@ class Interpolated(Beam[InterpolatedParams]):
         np.save(fname, self.interpolated)
 
     def load(self, fname):
-        f_obj = np.load(fname, allow_pickle=True)
-        self.interpolated = f_obj.item()
+        self.interpolated = np.load(fname, allow_pickle=True).item()
+        if isinstance(self.interpolated, scipy.interpolate.RectBivariateSpline):
+            self.interpolation_method = "bivariate_spline"
+        else:
+            self.interpolation_method = "linear"
 
     def gain(self, k: NDArray_3xN | NDArray_3, parameters: InterpolatedParams) -> NDArray_N | float:
-        g = self.interpolated(k[0, ...], k[1, ...], **self._call_kw)
-        return g
+        if self.interpolation_method == "bivariate_spline":
+            return self.interpolated(k[0, ...], k[1, ...], grid=False)
+        return self.interpolated(k[0, ...], k[1, ...])
