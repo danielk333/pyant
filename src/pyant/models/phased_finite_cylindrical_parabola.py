@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import numpy as np
 from typing import ClassVar
 import scipy.constants
-import scipy.special
 
 from ..beam import Beam
 from ..types import NDArray_3, NDArray_3xN, NDArray_N, Parameters
@@ -29,7 +28,8 @@ class PhasedFiniteCylindricalParabolaParams(Parameters):
     depth
         Perpendicular distance from feed to reflector in meters
     phase_steering
-        Phase steering (NOTE: radians) angle applied to the feed bridge of antennas
+        Normalized feed phase gradient. Use sin(phi) for a nominal steering
+        angle phi. The geometric spillover approximation uses this value as an angle.
     """
 
     pointing: NDArray_3xN | NDArray_3
@@ -79,14 +79,21 @@ class PhasedFiniteCylindricalParabola(Beam[PhasedFiniteCylindricalParabolaParams
 
     def normalize(
         self,
-        width: NDArray_N | float,
-        height: NDArray_N | float,
-        wavelength: NDArray_N | float,
+        parameters: PhasedFiniteCylindricalParabolaParams,
     ) -> NDArray_N | float:
-        """Calculate normalization constant for beam pattern by assuming
-        width and height >> wavelength.
-        """
-        return 4 * np.pi * width * height / wavelength**2
+        """Calculate the large-aperture normalization using the illuminated width."""
+        wavelength = scipy.constants.c / parameters.frequency
+        return 4 * np.pi * self._effective_width(parameters) * parameters.height / wavelength**2
+
+    @staticmethod
+    def _effective_width(parameters: PhasedFiniteCylindricalParabolaParams) -> NDArray_N | float:
+        # TODO: The phasing term uses sin(phi), while the geometric correction treats it as an
+        # angle?? double check
+        spillover = (
+            parameters.depth * np.tan(np.abs(parameters.phase_steering))
+            - (parameters.width - parameters.aperture_width) / 2
+        )
+        return np.clip(parameters.aperture_width - np.clip(spillover, 0, None), 0, None)
 
     def gain(
         self,
@@ -119,19 +126,10 @@ class PhasedFiniteCylindricalParabola(Beam[PhasedFiniteCylindricalParabolaParams
         """
         wavelength = scipy.constants.c / parameters.frequency
         phase_steering = parameters.phase_steering
-
-        # Compute effective area loss due to spillover when phase-steering past edge of reflector.
-        A = (
-            parameters.depth * np.tan(np.abs(phase_steering))
-            - (parameters.width - parameters.aperture_width) / 2
-        )
-        w_loss = np.clip(A, 0, None)
-
-        # This implies geometric optics for the feed-to-reflector path
-        w_eff = np.clip(parameters.aperture_width - w_loss, 0, None)
+        w_eff = self._effective_width(parameters)
 
         if self.peak_gain is None:
-            g0 = self.normalize(w_eff, parameters.height, wavelength)
+            g0 = self.normalize(parameters)
         else:
             g0 = self.peak_gain
 
@@ -157,10 +155,8 @@ class PhasedFiniteCylindricalParabola(Beam[PhasedFiniteCylindricalParabolaParams
 
     def _nominal_phase_steering(self, phi, degrees=False):
         """
-        For a given desired pointing `phi`, compute the nominal phase
-        steering angle that gives a pattern that peaks at `phi`.
-
-        Always returns radians
+        For a desired pointing `phi`, compute the phase gradient that
+        places the maximum of the array factor at `phi`.
 
         We know the azimuthal gain pattern `G(phi)` for a nominal phase
         steering angle `phi0`; it is given by
@@ -174,8 +170,6 @@ class PhasedFiniteCylindricalParabola(Beam[PhasedFiniteCylindricalParabolaParams
         or
 
             phi = arcsin(phi0)
-
-        This also means that steering past phi = 1, or 57.3°, is not possible.
 
         """
         if degrees:
