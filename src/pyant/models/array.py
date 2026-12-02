@@ -29,9 +29,8 @@ AntennaGain = Callable[[NDArray_3 | NDArray_3xN, NDArray_2 | NDArray_2xN], NDArr
 def default_element(
     k: NDArray_3 | NDArray_3xN, polarization: NDArray_2 | NDArray_2xN
 ) -> NDArray_2xN:
-    """Antenna element gain pattern, azimuthally symmetric dipole response."""
-    ret = np.ones((2,), dtype=k.dtype)
-    return ret[:, None] * k[2, :]
+    """Element voltage pattern proportional to the cosine of the zenith angle."""
+    return np.stack((k[2], k[2]))
 
 
 @dataclass
@@ -69,7 +68,7 @@ class Array(Beam[ArrayParams]):
     antennas
         `(3, n)` or `(3, n, m)` numpy array of antenna spatial positions,
         where `n` is the number of antennas and `m` is the number of sub-arrays.
-        *This is not the same arrangement as the internal antennas variable*.
+        A list of `(3, n)` arrays allows each sub-array to have a different size.
     scaling
         Scaling parameter for the output gain, can be interpreted as an
         antenna element scalar gain.
@@ -91,7 +90,7 @@ class Array(Beam[ArrayParams]):
 
     def __init__(
         self,
-        antennas: NDArray_3xNxM,
+        antennas: NDArray_3xN | NDArray_3xNxM | list[NDArray_3xN],
         mutual_coupling_matrix: NDArray_MxM | None = None,
         antenna_element: AntennaGain = default_element,
         polarization: NDArray_2 = np.array([1, 1j]) / np.sqrt(2),
@@ -103,9 +102,10 @@ class Array(Beam[ArrayParams]):
                 assert arr.shape[0] == 3
                 assert len(arr.shape) == 2
         else:
-            assert len(antennas.shape) == 3
+            assert antennas.ndim in (2, 3)
             assert antennas.shape[0] == 3
-            assert isinstance(antennas, np.ndarray)
+            if antennas.ndim == 2:
+                antennas = antennas[:, :, None]
 
         if not np.all(np.iscomplex(polarization)):
             polarization = polarization.astype(np.complex128)
@@ -120,10 +120,7 @@ class Array(Beam[ArrayParams]):
         """Return a copy of the current instance."""
         mem = self.mutual_coupling_matrix
         if mem is not None:
-            if self.mutual_coupling_matrix is not None:
-                mem = self.mutual_coupling_matrix.copy()
-            else:
-                mem = None
+            mem = mem.copy()
         if isinstance(self.antennas, list):
             antennas = [x.copy() for x in self.antennas]
         else:
@@ -133,13 +130,14 @@ class Array(Beam[ArrayParams]):
             polarization=self.polarization.copy(),
             mutual_coupling_matrix=mem,
             antenna_element=self.antenna_element,
+            scaling_factor=self.scaling_factor,
         )
 
     @property
     def antenna_number(self) -> int:
         """Total number of antennas in the array."""
         if isinstance(self.antennas, list):
-            return np.sum(x.shape[1] for x in self.antennas)
+            return sum(x.shape[1] for x in self.antennas)
         else:
             return self.antennas.shape[1] * self.antennas.shape[2]
 
@@ -172,7 +170,7 @@ class Array(Beam[ArrayParams]):
         -------
             `(c,num_k)` ndarray where `c` is the number of channels
             requested and `num_k` is the number of input wave vectors.
-            If `num_k = 1` the returned ndarray is `(c,)`.
+            A single direction and scalar parameters give `(c,)`.
         """
         psi = self.signals(k, parameters, channels=None)
         j_e = np.conj(self.polarization)
@@ -194,64 +192,57 @@ class Array(Beam[ArrayParams]):
             `(c,2,n)` ndarray where `c` is the number of channels
             requested, `2` are the two polarization axis of the Jones vector
             and `n` is the number of input wave vectors (i.e. a `(3,n)` matrix).
-            If `n = 0`, i.e. the size is `(3,)`, the returned ndarray is
-            `(c,2)`. If the parameters size is `n`, the return is `(c,2,n)`
-            if k-vector size is 0, otherwise both has to be `n`.
+            A single direction and scalar parameters give `(c,2)`.
+            If directions or parameters are vectorized, the result is `(c,2,n)`.
         """
         size = parameters.size()
         k_len = get_and_validate_k_shape(size, k)
-        if k_len == 0:
-            return np.empty((self.channels, 0), dtype=np.complex128)
         scalar_output = size is None and k_len is None
+        count = k_len if k_len is not None else size
 
         inds: NDArray[np.int64] = np.arange(self.channels, dtype=np.int64)
         if channels is not None:
             inds = inds[channels]
+        if count == 0:
+            return np.empty((len(inds), 2, 0), dtype=np.complex128)
+        coupling = self.mutual_coupling_matrix
+        source_inds = np.arange(self.channels) if coupling is not None else inds
 
         p = parameters.pointing
         pol = parameters.polarization
-        chan_num = len(inds)
-
-        k = k / np.linalg.norm(k, axis=0)
-        if scalar_output:
-            psi = np.zeros((chan_num, 2, 1), dtype=np.complex128)
+        if k_len is None:
             k = k.reshape((3, 1))
+        k = k / np.linalg.norm(k, axis=0)
+        if size is None:
             p = p.reshape((3, 1))
             pol = pol.reshape((2, 1))
-        elif size is None and k_len is not None:
-            psi = np.zeros((chan_num, 2, k_len), dtype=np.complex128)
-            p = np.broadcast_to(p.reshape((3, 1)), (3, k_len))
-            pol = np.broadcast_to(pol.reshape((2, 1)), (2, k_len))
-        elif size is not None and k_len is not None:
-            psi = np.zeros((chan_num, 2, k_len), dtype=np.complex128)
-        elif size is not None and k_len is None:
-            psi = np.zeros((chan_num, 2, size), dtype=np.complex128)
-            k = np.broadcast_to(k.reshape((3, 1)), (3, size))
 
+        count = 1 if count is None else count
+        k = np.broadcast_to(k, (3, count))
+        pol = np.broadcast_to(pol, (2, count))
+        psi = np.empty((len(source_inds), 2, count), dtype=np.complex128)
         wavelength = scipy.constants.c / parameters.frequency
+        kp = (k - p) / wavelength
 
         # r in meters, divide by lambda
-        for i in range(chan_num):
+        for i, channel in enumerate(source_inds):
             if isinstance(self.antennas, list):
-                grp = self.antennas[inds[i]][:, :]
+                grp = self.antennas[channel]
             else:
-                grp = self.antennas[:, :, inds[i]]
+                grp = self.antennas[:, :, channel]
 
-            kp = (k - p) / wavelength
             spat_wave = np.exp(
                 1j * np.pi * 2.0 * np.sum(grp[:, :, None] * kp[:, None, :], axis=0)
             )
 
-            # broadcast to polarizations (pol was transposed to match dimensions)
-            psi[i, :, ...] = spat_wave.sum(axis=0).T * pol
+            psi[i, :, :] = spat_wave.sum(axis=0) * pol
 
         # This is an approximation assuming that the summed response of the subgroup
         # can be representative of the mutual coupling
         # TODO: There are better Mutual coupling models, they should be implemented specifically
         # for the radar where they work when we need them, this is left here as a reminder of this
-        if self.mutual_coupling_matrix is not None:
-            psi[:, 0, ...] = self.mutual_coupling_matrix @ psi[:, 0, ...]
-            psi[:, 1, ...] = self.mutual_coupling_matrix @ psi[:, 1, ...]
+        if coupling is not None:
+            psi = np.einsum("ij,jpn->ipn", coupling[inds], psi)
 
         ant_response = self.antenna_element(k, pol)
 
