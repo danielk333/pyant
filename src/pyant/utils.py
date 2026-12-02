@@ -13,14 +13,14 @@ def local_to_pointing(
     longitudinal and transverse angles.
     """
     if "pointing" not in parameters.keys:
-        raise ParamError("Can only transform to boresight coordiantes if parameters has pointing")
+        raise ParamError("Can only transform to boresight coordinates with pointing")
 
     size = parameters.size()
     k_len = get_and_validate_k_shape(size, k)
     if k_len == 0:
         return np.empty((0,), dtype=k.dtype), np.empty((0,), dtype=k.dtype)
 
-    azelr = sph.cart_to_sph(parameters.pointing, degrees=False)  # type: ignore
+    azelr = sph.cart_to_sph(np.asarray(parameters.pointing, dtype=float))  # type: ignore
 
     k = k / np.linalg.norm(k, axis=0)
 
@@ -28,24 +28,15 @@ def local_to_pointing(
     Rx = linalg.rot_mat_x(np.pi / 2 - azelr[1, ...], degrees=False)
 
     # Look direction rotated into the radar's boresight system
-    if size is not None and k_len is not None:
-        kb = np.einsum("ijk,jk->ik", Rx, np.einsum("ijk,jk->ik", Rz, k))
-    elif size is not None and k_len is None:
-        kb = np.einsum(
-            "ijk,jk->ik",
-            Rx,
-            np.einsum("ijk,jk->ik", Rz, np.broadcast_to(k.reshape(3, 1), (3, size))),
-        )
-    elif size is None:
-        kb = Rx @ Rz @ k
+    kb = np.einsum("ij...,j...->i...", Rx, np.einsum("ij...,j...->i...", Rz, k))
 
     # angle of kb from y;z plane, clock wise
     # ( https://www.cv.nrao.edu/~sransom/web/Ch3.html )
-    phi = np.arcsin(kb[0, ...])  # Angle of look to left (-) or right (+) of b.s.
+    phi = np.arcsin(np.clip(kb[0, ...], -1, 1))  # Angle to the left or right of boresight
 
     # angle of kb from x;z plane, counter-clock wise
     # ( https://www.cv.nrao.edu/~sransom/web/Ch3.html )
-    theta = np.arcsin(kb[1, ...])  # Angle of look above (-) or below (+) boresight
+    theta = np.arcsin(np.clip(kb[1, ...], -1, 1))  # Angle above or below boresight
 
     return theta, phi
 
@@ -56,52 +47,24 @@ def pointing_to_local(
     parameters: P,
 ) -> NDArray_3xN | NDArray_3:
     """Convert from bore-sight relative longitudinal and transverse angles
-    to local wave vector direction.
+    to a local unit direction in front of the aperture.
     """
-    if not hasattr(parameters, "parameters"):
-        raise ParamError("Can only transform to boresight coordiantes if parameters has pointing")
+    if "pointing" not in parameters.keys:
+        raise ParamError("Can only transform to boresight coordinates with pointing")
 
-    size = parameters.size()
-    azelr = sph.cart_to_sph(parameters.pointing, degrees=False)  # type: ignore
-
-    sz: tuple[int, ...] = (3,)
-    k_len = 0
-    if isinstance(theta, np.ndarray) and theta.ndim > 0:
-        sz = sz + (len(theta),)
-        k_len = len(theta)
-    elif isinstance(phi, np.ndarray) and phi.ndim > 0:
-        sz = sz + (len(phi),)
-        k_len = len(phi)
-
-    kb = np.zeros(sz, dtype=np.float64)
-    kb[0, ...] = np.sin(phi)
-    kb[1, ...] = np.sin(theta)
-    kb[2, ...] = np.sqrt(1 - kb[0, ...] ** 2 - kb[1, ...] ** 2)
+    azelr = sph.cart_to_sph(np.asarray(parameters.pointing, dtype=float))  # type: ignore
+    x, y = np.broadcast_arrays(np.sin(phi), np.sin(theta))
+    z_squared = 1 - x**2 - y**2
+    if np.any(z_squared < -4 * np.finfo(float).eps):
+        raise ValueError("theta and phi do not describe a unit direction")
+    kb = np.stack((x, y, np.sqrt(np.maximum(z_squared, 0))))
+    get_and_validate_k_shape(parameters.size(), kb)
 
     Rz = linalg.rot_mat_z(azelr[0, ...], degrees=False)
     Rx = linalg.rot_mat_x(np.pi / 2 - azelr[1, ...], degrees=False)
 
     # Look direction rotated from the radar's boresight system
-    if size is not None and k_len is not None:
-        k = np.einsum(
-            "ijk,jk->ik",
-            np.einsum("ijk->jik", Rx),
-            np.einsum("ijk,jk->ik", np.einsum("ijk->jik", Rz), kb),
-        )
-    elif size is not None and k_len is None:
-        k = np.einsum(
-            "ijk,jk->ik",
-            np.einsum("ijk->jik", Rx),
-            np.einsum(
-                "ijk,jk->ik",
-                np.einsum("ijk->jik", Rz),
-                np.broadcast_to(kb.reshape(3, 1), (3, size)),
-            ),
-        )
-    elif size is None:
-        k = Rz.T @ Rx.T @ kb
-
-    return k
+    return np.einsum("ji...,j...->i...", Rz, np.einsum("ji...,j...->i...", Rx, kb))
 
 
 def _clint(p: float, c: float, lim: float = 1) -> tuple[float, float]:
@@ -120,8 +83,8 @@ def compute_j_grid(resolution: int):
 
     thxmat, thymat = np.meshgrid(thx, thy, sparse=False, indexing="ij")
 
-    jones_vecs[0, :] = np.exp(1j * thxmat.reshape(1, size))
-    jones_vecs[1, :] = np.exp(1j * thymat.reshape(1, size))
+    jones_vecs[0, :] = np.exp(1j * thxmat.ravel()) / np.sqrt(2)
+    jones_vecs[1, :] = np.exp(1j * thymat.ravel()) / np.sqrt(2)
 
     return jones_vecs, thxmat, thymat
 
