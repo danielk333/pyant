@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -65,6 +67,17 @@ def test_annular_gain_matches_aperture_integral():
     ]
     params = models.CassegrainParams(ZENITH, c, outer, inner)
     assert_allclose(models.Cassegrain(peak_gain=peak_gain).gain(k, params), expected, rtol=2e-11)
+
+
+def test_cassegrain_json_round_trip(tmp_path):
+    settings = {"peak_gain": 7.0, "min_off_axis": 1e-5}
+    path = tmp_path / "cassegrain.json"
+    models.Cassegrain(**settings).to_json(path)
+
+    assert json.loads(path.read_text()) == settings
+    loaded = models.Cassegrain.from_json(path)
+    assert loaded.peak_gain == settings["peak_gain"]
+    assert loaded.min_off_axis == settings["min_off_axis"]
 
 
 def test_gaussian_half_power_and_steered_boresight():
