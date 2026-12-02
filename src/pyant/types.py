@@ -80,31 +80,23 @@ class Parameters:
         parameters: P,
         new_parameters: dict[str, npt.NDArray],
     ) -> P:
-        data = {
-            key.name: [getattr(parameters, key.name), getattr(parameters, key.name + "_shape")]
-            for key in fields(parameters)
-        }
-        assert all(
-            [param in data for param in new_parameters]
-        ), f"A requested new parameter ({new_parameters.keys()}) does not exist in given parameters"
-        assert len(new_parameters) > 0, "empty new parameters, cannot broadcast"
+        """Replace parameters and broadcast unchanged scalar values to the new length."""
+        if not new_parameters or new_parameters.keys() - parameters.keys:
+            raise ParamError("Supply at least one replacement for an existing parameter")
 
-        # they should all be the same size, so lets just pick the first
-        key0 = list(new_parameters.keys())[0]
-        vector_len = new_parameters[key0].shape[-1]
-        for key, (val, shape) in data.items():
-            if key in new_parameters:
-                data[key][0] = new_parameters[key]
-                assert (
-                    new_parameters[key].shape[-1] == vector_len
-                ), "all new parameters must be vectorized with the same len"
-                continue
-
-            if shape is not None:
-                data[key][0] = np.broadcast_to(val.reshape((*shape, 1)), (*shape, vector_len))
-            else:
-                data[key][0] = np.full((vector_len,), val, dtype=np.float64)
-        data = {key: val[0] for key, val in data.items()}
+        for key, value in new_parameters.items():
+            shape = getattr(parameters, key + "_shape") or ()
+            if value.ndim != len(shape) + 1 or value.shape[:-1] != shape:
+                raise SizeError(f"{key} must have its base shape {shape} followed by a sample axis")
+        vector_len = next(iter(new_parameters.values())).shape[-1]
+        vectorized = parameters.size() is not None
+        data = new_parameters.copy()
+        for key in parameters.keys:
+            if key not in data:
+                value = np.asarray(getattr(parameters, key))
+                data[key] = value if vectorized else np.broadcast_to(
+                    value[..., None], (*value.shape, vector_len)
+                ).copy()
         return cls(**data)
 
     def to_npz(self, path: Path | str):
@@ -166,6 +158,8 @@ class Parameters:
 
                     size = None if len(val.shape) == len(val_shape) else val.shape[-1]
             else:
+                if val_shape is not None:
+                    raise ParamError(f"{key.name} must be an array with base shape {val_shape}")
                 size = None
             sizes.append(size)
         if not all(x == sizes[0] for x in sizes):
