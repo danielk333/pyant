@@ -15,71 +15,33 @@
 
 # # Gaussian planar array gain
 
-import numpy as np
+from dataclasses import replace
+
 import matplotlib.pyplot as plt
+import numpy as np
 import spacecoords.spherical as sph
+
 import pyant
 
 # +
-# # The basic concepts
+# # Steering a Gaussian-tapered aperture
 #
-# Assume we have an appropriate coordinate system for our use, most often this is the horizontal
-# local coordinate system where zenith is the normal vector to the given location on a sphereroid
-# such as WGS84, with the x axis aligned towards East and the y axis aligned towards the North, the
-# so called ENU system.
+# Write the aperture normal as $\mathbf{n}$, the steering direction as $\mathbf{p}$,
+# and the look direction as $\mathbf{k}$. At an antenna position $\mathbf{r}$ the
+# residual phase is $2\pi\,\mathbf{r}\cdot(\mathbf{k}-\mathbf{p})/\lambda$.
+# Since the antenna positions lie in the aperture plane, only the projection
+# of $\mathbf{k}-\mathbf{p}$ onto that plane enters the Fourier transform
+# of the taper. See Balanis (2016), sections 6.10 and 12.9.
 #
-# Given a radar with a circular aperture located on a flat plane with normal vector $\mathbf{n}$,
-# the resulting gain model can be described, using Fourier Optics, as a 2D Fourier transform of that
-# aperture but with the coordinate system rotated so that the normal vector aligns with Z.
-#
-# Furthermore, assume this radar aperture is actually a phased antenna array with a given pointing
-# $\mathbf{p}$.
+# A coordinate frame perpendicular to the steering vector is useful for
+# plotting angular cuts. The physical aperture stays fixed as the beam is
+# steered. For small angular offsets, the aperture-plane offset
+# grows as $\cos\theta$ times the angular offset in the steering plane, where
+# $\theta$ is the steering angle from the normal. This broadens the in-plane
+# cut by roughly $1/\cos\theta$. Across the steering plane, the first-order
+# beamwidth stays the same. The peak power gain scales with $\cos\theta$ in
+# the projected-area approximation.
 
-
-normal = np.array([0.0, 0.0, 1.0])
-pointing = sph.sph_to_cart(np.array([0.0, 45.0, 1.0]), degrees=True)
-
-
-# +
-# The first important coordinate system being used is the one spanned by the Normal and two
-# orthogonal vectors inside the aperture itself. We can define these by taking cross products
-# between the pointing and the normal vectors (in the actual code, the special case of
-# parallel pointing and normal is handled)
-#
-# We can call these ${p, ct, ht}$ where ct is in the azimuthal direction compared to the
-# pointing and ht is in the direction of the pointing.
-
-ct = np.cross(pointing, normal)
-ct = ct / np.linalg.norm(ct, axis=0)
-
-ht = np.linalg.cross(normal, ct, axis=0)
-ht = ht / np.linalg.norm(ht, axis=0)
-
-# +
-# The second important coordinate system is the one aligned with the z axis towards with the
-# pointing direction itself and otherwise aligned towards the previous system.
-# We can call the basis of this system {n, ct, ot} where ct is as defined before and ot is
-# simply the orthonormal completion of the basis which produces a vector aligned towards the
-# azimuthal direction of the pointing and perpendicular to that pointing direction
-
-ot = np.cross(pointing, ct, axis=0)
-ot = ot / np.linalg.norm(ot, axis=0)
-
-# +
-# We can plot this system as this:
-
-fig = plt.figure()
-ax = fig.add_subplot(projection="3d")
-ax.plot([0, pointing[0]], [0, pointing[1]], [0, pointing[2]], ls="-", c="b", label="pointing")
-ax.plot([0, normal[0]], [0, normal[1]], [0, normal[2]], ls="-", c="k", label="normal")
-ax.plot([0, ct[0]], [0, ct[1]], [0, ct[2]], ls="-", c="r", label="ct=p X n")
-ax.plot([0, ht[0]], [0, ht[1]], [0, ht[2]], ls="--", c="k", label="ht=n X ct")
-ax.plot([0, ot[0]], [0, ot[1]], [0, ot[2]], ls="--", c="b", label="ot=p X ct")
-ax.axis("equal")
-ax.legend()
-
-# +
-#
 beam = pyant.models.Gaussian(
     peak_gain=10**4.81,
 )
@@ -90,6 +52,35 @@ param = pyant.models.GaussianParams(
     radius=100.0,
     beam_width_scaling=1,
 )
+
+# +
+# # Compare two angular cuts through a beam steered 60 degrees from zenith
+scan_deg = 60.0
+scan = np.radians(scan_deg)
+pointing = np.array([0.0, np.sin(scan), np.cos(scan)])
+steered = replace(param, pointing=pointing)
+offset_deg = np.linspace(-4.0, 4.0, 401)
+offset = np.radians(offset_deg)
+
+# Steering is toward north. The second cut departs from the beam toward east.
+in_plane = np.array([np.zeros_like(offset), np.sin(scan + offset), np.cos(scan + offset)])
+across_plane = pointing[:, None] * np.cos(offset)
+across_plane[0] = np.sin(offset)
+broadside = np.array([np.sin(offset), np.zeros_like(offset), np.cos(offset)])
+
+fig, ax = plt.subplots()
+for directions, params, label in [
+    (broadside, param, "Broadside"),
+    (in_plane, steered, "In the steering plane"),
+    (across_plane, steered, "Across the steering plane"),
+]:
+    relative_gain = beam.gain(directions, params) / beam.gain(params.pointing, params)
+    ax.plot(offset_deg, relative_gain, label=label)
+ax.axhline(0.5, color="0.5", linestyle="--")
+ax.set_xlabel("Angle from boresight [deg]")
+ax.set_ylabel("Power gain relative to boresight")
+ax.set_title(f"Gaussian taper steered {scan_deg:g} deg from zenith")
+ax.legend()
 
 # +
 # # Plot the gain pattern in zenith for two different planar tilts
@@ -117,7 +108,7 @@ pyant.plotting.gain_heatmap(
     cbar_min=0,
     cbar_max=np.log10(beam.peak_gain) * 10,
 )
-ax2.set_title(f"Plane normal-elevation = {off_axis} deg")
+ax2.set_title(f"Plane normal tilted {off_axis} deg from zenith")
 
 
 # +
