@@ -63,14 +63,11 @@ class FiniteCylindricalParabola(Beam[FiniteCylindricalParabolaParams]):
 
     def normalize(
         self,
-        width: NDArray_N | float,
-        height: NDArray_N | float,
-        wavelength: NDArray_N | float,
+        parameters: FiniteCylindricalParabolaParams,
     ) -> NDArray_N | float:
-        """Calculate normalization constant for beam pattern by assuming
-        width and height >> wavelength.
-        """
-        return 4 * np.pi * width * height / wavelength**2
+        """Calculate the normalization for an aperture large compared with the wavelength."""
+        wavelength = scipy.constants.c / parameters.frequency
+        return 4 * np.pi * parameters.aperture_width * parameters.height / wavelength**2
 
     def copy(self):
         """Return a copy of the current instance."""
@@ -109,11 +106,7 @@ class FiniteCylindricalParabola(Beam[FiniteCylindricalParabolaParams]):
         wavelength = scipy.constants.c / parameters.frequency
 
         if self.peak_gain is None:
-            g0 = self.normalize(
-                parameters.aperture_width,
-                parameters.height,
-                wavelength,
-            )
+            g0 = self.normalize(parameters)
         else:
             g0 = self.peak_gain
 

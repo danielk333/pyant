@@ -106,6 +106,36 @@ def test_gaussian_half_power_and_steered_boresight():
     assert_allclose(beam.gain(pointings, steered), peak_gain * (ZENITH @ pointings))
 
 
+def test_steered_gaussian_matches_aperture_fourier_integral():
+    radius = 10.0  # Aperture scale in metres, with a 1 m wavelength.
+    theta = np.radians(60.0)
+    pointing = np.array([np.sin(theta), 0.0, np.cos(theta)])
+    params = models.GaussianParams(pointing, ZENITH, c, radius, 1.0)
+
+    offsets = np.radians(np.array([-4.0, -2.0, 0.0, 2.0, 4.0]))
+    in_plane = np.array([np.sin(theta + offsets), np.zeros_like(offsets), np.cos(theta + offsets)])
+    across_plane = pointing[:, None] * np.cos(offsets)
+    across_plane[1] = np.sin(offsets)
+    k = np.column_stack((in_plane, across_plane))
+
+    # Calibrate the Gaussian field taper to the specified broadside half-power angle.
+    half_angle = 1 / (4 * radius)
+    taper_sigma = np.sqrt(np.log(2)) / (2 * np.pi * np.sin(half_angle))
+
+    def aperture_voltage(offset):
+        # The 2D integral separates into two 1D integrals. Integrate in units of taper_sigma.
+        def integrand(t):
+            return np.exp(-t**2 / 2) * np.cos(2 * np.pi * taper_sigma * offset * t)
+
+        return quad(integrand, -9, 9)[0] / np.sqrt(2 * np.pi)
+
+    power = [
+        (aperture_voltage(east - pointing[0]) * aperture_voltage(north)) ** 2
+        for east, north in k[:2].T
+    ]
+    assert_allclose(models.Gaussian().gain(k, params), np.cos(theta) * np.array(power), atol=1e-12)
+
+
 def test_rectangular_aperture_nulls_and_gain():
     """Balanis CA (2016) Antenna Theory: Analysis and Design, 4th ed., section 12.5."""
     aperture_width, height = 8.0, 4.0

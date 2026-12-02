@@ -29,7 +29,11 @@ class MeasuredAzimuthallySymmetricParams(Parameters):
 
 
 class MeasuredAzimuthallySymmetric(Beam[MeasuredAzimuthallySymmetricParams]):
-    """An interpolation of a measured 1d gain pattern"""
+    """Interpolate measured linear power gain as a function of off-axis angle.
+
+    The input `gains` contains linear power gains. Convert measurements in dB
+    with `10**(gain_db / 10)` before constructing the model.
+    """
 
     def __init__(
         self,

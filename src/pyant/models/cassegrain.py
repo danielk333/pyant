@@ -17,7 +17,7 @@ T = TypeVar("T", bound="Cassegrain")
 def calculate_cassegrain_AB(
     theta: NDArray_N | float, lam: NDArray_N | float, a0: NDArray_N | float, a1: NDArray_N | float
 ):
-    """Calculates the A and B parameters in the Cassegrain gain model"""
+    """Return the factors of the annular-aperture pattern for diameters a0 and a1."""
     scale = lam / (np.pi * np.sin(theta))
     A = (scale / (a0**2 - a1**2)) ** 2
     ba0 = a0 * scipy.special.j1(a0 / scale)
@@ -62,36 +62,39 @@ class Cassegrain(Beam[CassegrainParams]):
         Peak gain (linear scale) in the pointing direction.
     min_off_axis
         Minimum off axis angle where we instead use the limit value
-    eps
-        # TODO ??
 
     Notes
     -----
     Power gain
         This model defines power gain, not E-field gain
     Derivation
-        The gain pattern is expressed as the Fourier transform of an annular
-        region with outer radius a0 and inner radius a1.  Values below the
-        aperture plane or below the horizon should not be believed.
+        The field of a uniformly illuminated annulus is the field of the
+        outer circular aperture minus that of the blocked inner disk [^1][^2].
+        The power gain follows by normalizing the field at boresight and
+        squaring its magnitude.
+        The model applies on the forward side of the aperture. Real Cassegrain
+        patterns also depend on illumination taper and feed geometry [^2].
+
+    [^1]: Balanis CA (2016) Antenna Theory: Analysis and Design, 4th ed.,
+        sections 12.6 and 12.9. Wiley.
+        https://www.wiley.com/en-us/antenna-theory-analysis-and-design-4th-edition-p-9781118642061
+    [^2]: Hannan PW (1961) Microwave antennas derived from the Cassegrain
+        telescope. IRE Transactions on Antennas and Propagation 9:140-153,
+        section V and Fig. 9.
+        https://doi.org/10.1109/TAP.1961.1144976
     """
 
     def __init__(
         self,
         peak_gain: float = 1,
         min_off_axis: float = 1e-9,
-        eps: float = 1e-6,
     ):
         super().__init__()
-        self.eps = eps
         self.min_off_axis = min_off_axis
         self.peak_gain = peak_gain
 
     def to_json(self, path: Path):
-        data = dict(
-            peak_gain=self.peak_gain,
-            min_off_axis=self.min_off_axis,
-            eps=self.eps,
-        )
+        data = {"peak_gain": self.peak_gain, "min_off_axis": self.min_off_axis}
         with open(path, "w") as fh:
             json.dump(data, fh)
 
@@ -102,7 +105,6 @@ class Cassegrain(Beam[CassegrainParams]):
         return cls(
             peak_gain=data["peak_gain"],
             min_off_axis=data["min_off_axis"],
-            eps=data["eps"],
         )
 
     def copy(self):
@@ -110,7 +112,6 @@ class Cassegrain(Beam[CassegrainParams]):
         beam = Cassegrain(
             peak_gain=self.peak_gain,
             min_off_axis=self.min_off_axis,
-            eps=self.eps,
         )
         return beam
 
@@ -128,10 +129,10 @@ class Cassegrain(Beam[CassegrainParams]):
         a0 = 2 * parameters.outer_radius
         a1 = 2 * parameters.inner_radius
 
-        theta_arr = np.array([theta]) if isinstance(theta, float) else theta
+        theta_arr = np.atleast_1d(theta)
 
         # pointings not close to zero off-axis angle
-        inds = np.pi * np.sin(theta) > self.min_off_axis
+        inds = np.pi * np.sin(theta_arr) > self.min_off_axis
 
         if size is not None:
             # If the size is not None we know these are all numpy arrays
@@ -140,10 +141,9 @@ class Cassegrain(Beam[CassegrainParams]):
         g = np.empty(theta_arr.shape, dtype=np.float64)
 
         A, B = calculate_cassegrain_AB(theta_arr[inds], lam, a0, a1)
-        A_eps, B_eps = calculate_cassegrain_AB(self.eps, lam, a0, a1)
-
         g[np.logical_not(inds)] = self.peak_gain
-        g[inds] = self.peak_gain * (A * B) / (A_eps * B_eps)
+        # J1(x) tends to x/2, so A * B tends to 1/4 at boresight.
+        g[inds] = 4 * self.peak_gain * A * B
 
         if scalar_output:
             g = g[0]

@@ -2,7 +2,7 @@
 
 """Useful coordinate related functions."""
 
-from typing import Callable, Iterable
+from typing import Callable, Iterable, cast
 import numpy as np
 import spacecoords.spherical as sph
 import matplotlib.pyplot as plt
@@ -11,6 +11,7 @@ import mpl_toolkits.mplot3d as mpl3d
 
 from matplotlib import animation
 from matplotlib.colors import BoundaryNorm
+from matplotlib.projections.polar import PolarAxes
 from matplotlib.ticker import MaxNLocator
 
 from .beam import Beam
@@ -20,7 +21,7 @@ from . import utils
 
 def add_circle(ax, c, r, fmt="k--", *args, **kw):
     th = np.linspace(0, 2 * np.pi, 180)
-    ax.plot(c[0] + np.cos(th), c[1] + np.sin(th), fmt, *args, **kw)
+    ax.plot(c[0] + r * np.cos(th), c[1] + r * np.sin(th), fmt, *args, **kw)
 
 
 def antenna_configuration(
@@ -186,25 +187,21 @@ def gain_surface(
 
     if not isinstance(beam, Beam):
         raise TypeError(f"Can only plot Beam, not '{type(beam)}'")
-    if param.size is None:
-        raise ValueError(
-            "Can only plot beam with scalar parameters -"
-            f"dont know which of the {param.size} options to pick"
-        )
+    if param.size() is not None:
+        raise ValueError("Can only plot a beam with scalar parameters")
     if "pointing" not in param.keys:
         pointing = np.array([0, 0, 1], dtype=np.float64)
     else:
         pointing = param.pointing  # type: ignore
 
     cmin = np.cos(np.radians(min_elevation))
-    S, K, k, inds, kx, ky = utils.compute_k_grid(pointing, resolution, centered, cmin)
+    S, K, k, inds, _, _ = utils.compute_k_grid(pointing, resolution, centered, cmin)
 
     S[inds] = beam.gain(k[:, inds], param)
     S = S.reshape(resolution, resolution)
 
-    old = np.seterr(invalid="ignore")
-    SdB = np.log10(S) * 10.0
-    np.seterr(**old)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        SdB = np.log10(S) * 10.0
 
     if cmap is None:
         cmap = plt.get_cmap("plasma")
@@ -213,6 +210,8 @@ def gain_surface(
 
     if clip_low_dB:
         SdB[SdB < 0] = 0
+    else:
+        SdB[~np.isfinite(SdB)] = np.nan
 
     surf = ax.plot_surface(  # type: ignore
         K[:, :, 0],
@@ -221,7 +220,7 @@ def gain_surface(
         cmap=cmap,
         linewidth=0,
         antialiased=False,
-        vmin=0,
+        vmin=0 if clip_low_dB else np.nanmin(SdB),
         vmax=np.nanmax(SdB),
         rcount=rend_count,
         ccount=rend_count,
@@ -257,24 +256,21 @@ def polarization_heatmap(
     if not isinstance(beam, Beam):
         raise TypeError(f"Can only plot Beam, not '{type(beam)}'")
 
-    if param.size is None:
-        raise ValueError(
-            "Can only plot beam with scalar parameters -"
-            f"dont know which of the {param.size} options to pick"
-        )
-    # We will draw a k-space circle centered on `pointing` with a radius of cos(min_elevation)
+    if param.size() is not None:
+        raise ValueError("Can only plot a beam with scalar parameters")
+    if "polarization" not in param.keys:
+        raise ValueError("Beam parameters must include polarization")
     jones_vecs, thxmat, thymat = utils.compute_j_grid(resolution)
 
     g = np.zeros((jones_vecs.shape[1],), dtype=np.float64)
     param_c = param.copy()
     for ind in range(jones_vecs.shape[1]):
-        param_c.polarization = jones_vecs[:, ind]
+        param_c.polarization = jones_vecs[:, ind]  # type: ignore[attr-defined]
         g[ind] = beam.gain(k, param_c)
     g = g.reshape(resolution, resolution)
 
-    old = np.seterr(invalid="ignore")
-    gdB = np.log10(g) * 10.0
-    np.seterr(**old)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        gdB = np.log10(g) * 10.0
 
     if cmap is None:
         cmap = plt.get_cmap("plasma")
@@ -286,7 +282,8 @@ def polarization_heatmap(
     else:
         # Recipe at
         # https://matplotlib.org/3.1.3/gallery/images_contours_and_fields/pcolormesh_levels.html
-        bins = MaxNLocator(nbins=levels).tick_values(np.nanmin(gdB), np.nanmax(gdB))
+        finite = gdB[np.isfinite(gdB)]
+        bins = MaxNLocator(nbins=levels).tick_values(finite.min(), finite.max())
         norm = BoundaryNorm(bins, ncolors=cmap.N, clip=True)
         conf = ax.pcolormesh(
             np.degrees(thxmat), np.degrees(thymat), gdB, cmap=cmap, norm=norm
@@ -362,11 +359,8 @@ def gain_heatmap(
 
     if not isinstance(beam, Beam):
         raise TypeError(f"Can only plot Beam, not '{type(beam)}'")
-    if param.size is None:
-        raise ValueError(
-            "Can only plot beam with scalar parameters -"
-            f"dont know which of the {param.size} options to pick"
-        )
+    if param.size() is not None:
+        raise ValueError("Can only plot a beam with scalar parameters")
     if "pointing" not in param.keys:
         pointing = np.array([0, 0, 1], dtype=np.float64)
     else:
@@ -374,14 +368,13 @@ def gain_heatmap(
 
     # We will draw a k-space circle centered on `pointing` with a radius of cos(min_elevation)
     cmin = np.cos(np.radians(min_elevation))
-    S, K, k, inds, kx, ky = utils.compute_k_grid(pointing, resolution, centered, cmin)
+    S, K, k, inds, _, _ = utils.compute_k_grid(pointing, resolution, centered, cmin)
 
     S[inds] = beam.gain(k[:, inds], param)
     S = S.reshape(resolution, resolution)
 
-    old = np.seterr(invalid="ignore")
-    SdB = np.log10(S) * 10.0
-    np.seterr(**old)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        SdB = np.log10(S) * 10.0
 
     if cmap is None:
         cmap = plt.get_cmap("plasma")
@@ -393,9 +386,10 @@ def gain_heatmap(
     else:
         # Recipe at
         # https://matplotlib.org/3.1.3/gallery/images_contours_and_fields/pcolormesh_levels.html
-        cmin = np.nanmin(SdB) if cbar_min is None else cbar_min
-        cmax = np.nanmax(SdB) if cbar_max is None else cbar_max
-        bins = MaxNLocator(nbins=levels).tick_values(cmin, cmax)
+        finite = SdB[np.isfinite(SdB)]
+        vmin = finite.min() if cbar_min is None else cbar_min
+        vmax = finite.max() if cbar_max is None else cbar_max
+        bins = MaxNLocator(nbins=levels).tick_values(vmin, vmax)
         norm = BoundaryNorm(bins, ncolors=cmap.N, clip=True)
         conf = ax.pcolormesh(K[:, :, 0], K[:, :, 1], SdB, cmap=cmap, norm=norm)
 
@@ -485,7 +479,7 @@ def gain_heatmap_polar(
 
     centre = np.array([0.0, 0.0, 1.0])
     if centered and "pointing" in param.keys:
-        centre = np.asarray(param.pointing, dtype=np.float64).copy()
+        centre = np.asarray(param.pointing, dtype=np.float64).copy()  # type: ignore[attr-defined]
     length = np.linalg.norm(centre)
     if centre.shape != (3,) or not np.all(np.isfinite(centre)) or length == 0:
         raise ValueError("pointing must be a finite, nonzero three-vector")
@@ -501,11 +495,11 @@ def gain_heatmap_polar(
     # Explicit cell edges avoid gaps or interpolation across the azimuth seam.
     az_edges = np.linspace(0, 2 * np.pi, resolution + 1)
     r_edges = np.linspace(0, 90 - min_elevation, resolution + 1)
-    az, radius = np.meshgrid(
+    az_grid, radius_grid = np.meshgrid(
         (az_edges[:-1] + az_edges[1:]) / 2,
         np.radians((r_edges[:-1] + r_edges[1:]) / 2),
     )
-    az, radius = az.ravel(), radius.ravel()
+    az, radius = az_grid.ravel(), radius_grid.ravel()
     k = centre[:, None] * np.cos(radius) + np.sin(radius) * (
         north[:, None] * np.cos(az) + east[:, None] * np.sin(az)
     )
@@ -523,24 +517,26 @@ def gain_heatmap_polar(
     if not np.isfinite(vmin) or not np.isfinite(vmax) or vmin > vmax:
         raise ValueError("Colour bounds must be finite with cbar_min <= cbar_max")
     cmap = plt.get_cmap("plasma") if cmap is None else cmap
-    colors = {"cmap": cmap}
-    if levels is None:
-        colors.update(vmin=vmin, vmax=vmax)
-    else:
+    norm = None
+    if levels is not None:
         bins = MaxNLocator(nbins=levels).tick_values(vmin, vmax)
-        colors["norm"] = BoundaryNorm(bins, ncolors=cmap.N, clip=True)
+        norm = BoundaryNorm(bins, ncolors=cmap.N, clip=True)
 
     if ax is None:
         fig, ax = plt.subplots(subplot_kw={"projection": "polar"})
     else:
         fig = None
+    ax = cast(PolarAxes, ax)
     ax.grid(False)
     conf = ax.pcolormesh(
         az_edges,
         r_edges,
         np.ma.masked_invalid(gain_db.reshape(resolution, resolution)),
         shading="flat",
-        **colors,
+        cmap=cmap,
+        norm=norm,
+        vmin=vmin if norm is None else None,
+        vmax=vmax if norm is None else None,
     )
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)
@@ -556,7 +552,7 @@ def gain_heatmap_polar(
 def hemisphere_plot(
     func: Callable,
     plotfunc: Callable | str,
-    preproc: str | None = "dba",
+    preproc: str | None = "dbp",
     f_args: list = [],
     f_kw: dict = {},
     p_args: list = [],
@@ -592,7 +588,8 @@ def hemisphere_plot(
         Axis in which to make the plot.
         If not given, one will be created in a new figure window
     preproc
-        in ['none', 'abs', 'dba', 'dbp']
+        Use "abs" for magnitude, "dba" for amplitude in dB, "dbp" for power in dB,
+        or None for raw values.
 
     """
     if ax is None:
@@ -608,28 +605,22 @@ def hemisphere_plot(
 
     # We will draw a k-space circle centered on `pointing` with a radius of cos(min_elevation)
     cmin = np.cos(np.radians(min_elevation))
-    S, K, k, inds, kx, ky = utils.compute_k_grid(pointing, resolution, centered, cmin)
-
-    S[inds] = func(k[:, inds]).flatten()
-    S = S.reshape(resolution, resolution)
-
-    # TODO: Some cleverness with try/except, perhaps?
+    S, K, k, inds, _, _ = utils.compute_k_grid(pointing, resolution, centered is not None, cmin)
     plotfunc_ = getattr(ax, plotfunc) if isinstance(plotfunc, str) else plotfunc
-
-    if preproc in [None, "none"]:
-        pass
-    elif preproc in ["abs"]:
-        S = np.abs(S)
-    elif preproc in ["dba", "dbp"]:
-        mul = {"dba": 10, "dbp": 20}[preproc]
-        old = np.seterr(invalid="ignore")
-        SdB = mul * np.log10(S)
-        np.seterr(**old)
-        S = SdB
-    else:
-        print(f"preprocessor {preproc} unknown")
-
-    hh = plotfunc_(K[:, :, 0], K[:, :, 1], S, *p_args, **p_kw)
+    values = np.asarray(func(k[:, inds], *f_args, **f_kw)).ravel()
+    if preproc == "abs":
+        values = np.abs(values)
+    elif preproc == "dba":
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = 20 * np.log10(np.abs(values))
+    elif preproc == "dbp":
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = 10 * np.log10(values)
+    elif preproc not in (None, "none"):
+        raise ValueError(f"Unknown preprocessor {preproc!r}")
+    S = S.astype(np.result_type(S, values))
+    S[inds] = values
+    hh = plotfunc_(K[:, :, 0], K[:, :, 1], S.reshape(resolution, resolution), *p_args, **p_kw)
     ax.axis("scaled")
 
     return fig, ax, hh
