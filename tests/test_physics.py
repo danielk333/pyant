@@ -95,14 +95,16 @@ def test_gaussian_half_power_and_steered_boresight():
 
 def test_rectangular_aperture_nulls_and_gain():
     """Balanis CA (2016) Antenna Theory: Analysis and Design, 4th ed., section 12.5."""
-    width, height = 8.0, 4.0
-    x = np.array([0.0, 1 / width, 0.0])
+    aperture_width, height = 8.0, 4.0
+    x = np.array([0.0, 1 / aperture_width, 0.0])
     y = np.array([0.0, 0.0, 1 / height])
     k = np.array([x, y, np.sqrt(1 - x**2 - y**2)])
-    params = models.FiniteCylindricalParabolaParams(ZENITH, c, height, width, width)
-    # At a 1 m wavelength the first nulls are at direction cosines 1/width and 1/height.
-    expected = [4 * np.pi * width * height, 0.0, 0.0]
-    assert_allclose(models.FiniteCylindricalParabola().gain(k, params), expected, atol=1e-12)
+    params = models.FiniteCylindricalParabolaParams(ZENITH, c, height, 10.0, aperture_width)
+    # At a 1 m wavelength the first nulls are at 1/aperture_width and 1/height.
+    peak = 4 * np.pi * aperture_width * height
+    beam = models.FiniteCylindricalParabola()
+    assert_allclose(beam.normalize(params), peak)
+    assert_allclose(beam.gain(k, params), [peak, 0.0, 0.0], atol=1e-12)
 
 
 def test_phased_aperture_nulls_shift_by_the_applied_phase_gradient():
@@ -118,6 +120,34 @@ def test_phased_aperture_nulls_shift_by_the_applied_phase_gradient():
     beam = models.PhasedFiniteCylindricalParabola(peak_gain=peak_gain)
     expected = [peak_gain * (1 - steering**2), 0.0, 0.0]
     assert_allclose(beam.gain(k, params), expected, atol=1e-12)
+
+
+def test_phased_aperture_normalization_uses_illuminated_width():
+    beam = models.PhasedFiniteCylindricalParabola()
+    wavelength = np.array([1.0, 2.0, 1.5])
+    phase = np.arctan(1.0)
+    steering = np.array([0.0, phase, -phase])
+    count = steering.size
+    height, width, aperture_width = 4.0, 8.0, 6.0
+    params = models.PhasedFiniteCylindricalParabolaParams(
+        pointing=np.repeat(ZENITH[:, None], count, axis=1),
+        frequency=c / wavelength,
+        height=np.full(count, height),
+        width=np.full(count, width),
+        aperture_width=np.full(count, aperture_width),
+        phase_steering=steering,
+        depth=np.array([2.0, 2.0, 8.0]),
+    )
+    # The feed has 1 m of margin on each side. The three offsets are 0, 2 and 8 m.
+    effective_width = np.array([aperture_width, aperture_width - 1, 0.0])
+    expected = 4 * np.pi * effective_width * height / wavelength**2
+    assert_allclose(beam.normalize(params), expected)
+
+    # At the nominal steering directions, both sinc terms are one.
+    z = np.sqrt(1 - steering**2)
+    k = np.array([steering, np.zeros_like(steering), z])
+    expected_gain = expected * (effective_width / aperture_width) ** 2 * z**2
+    assert_allclose(beam.gain(k, params), expected_gain)
 
 
 @pytest.mark.parametrize(("method", "power"), [("linear", 1), ("cubic_spline", 3)])
