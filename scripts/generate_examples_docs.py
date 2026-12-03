@@ -17,7 +17,7 @@ def add_tree(base, folder):
         if file.name.startswith("_wip"):
             continue
 
-        base.append(f"    - {file.stem}: {str(example_path)}")
+        base.append(f"    - {file.stem}: {example_path!s}")
 
 
 add_tree(base, examples)

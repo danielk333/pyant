@@ -1,4 +1,5 @@
 import pathlib
+
 import mkdocs_gen_files
 
 root = pathlib.Path(__file__).parent.parent
