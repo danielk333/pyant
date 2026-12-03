@@ -36,7 +36,8 @@ plotting = [
 ]
 develop = [
   "pytest",
-  "flake8",
+  "mypy>=1.14",
+  "ruff==0.16.8",
   "wheel",
   "build",
   "twine",
@@ -45,7 +46,6 @@ develop = [
   "ipykernel",
   "radon",
   "numpydoc",
-  "black",
   "auditwheel",
   "patchelf",
   "mkdocs-material",
@@ -55,7 +55,8 @@ develop = [
   "mkdocs-literate-nav",
   "mkdocs-section-index",
 ]
-tests = ["pytest", "pytest-cov"]
+tests = ["pytest", "pytest-cov", "mypy>=1.14", "matplotlib>=3.2.0"]
+lint = ["ruff==0.16.8"]
 
 [tool.setuptools]
 include-package-data = true
@@ -69,8 +70,22 @@ where = ["src"]
 [tool.setuptools.package-data]
 pyant = ["py.typed"]
 
-[tool.black]
+[tool.ruff]
 line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["B", "C4", "D419", "E4", "E7", "E9", "EXE", "F", "FURB105", "I", "PIE790", "PLR0402", "RUF", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Package initializers re-export the public API.
+"src/pyant/**/__init__.py" = ["F401"]
+
+[tool.mypy]
+files = ["src/pyant"]
+disallow_untyped_defs = true
+follow_untyped_imports = true
+warn_unused_ignores = true
 
 
 [tool.pytest.ini_options]

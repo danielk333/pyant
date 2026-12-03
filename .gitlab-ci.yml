@@ -4,6 +4,7 @@ image: python:3.11
 
 stages:
   - test
+  - type_checking
   - release
 
 # Prepare the development environment
@@ -35,6 +36,27 @@ pytest:
     - pip install .[tests]
     - pytest
   rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+
+ruff:
+  stage: test
+  script:
+    - pip install .[lint]
+    - python -m ruff check .
+    - python -m ruff format --check .
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+mypy:
+  stage: type_checking
+  script:
+    - pip install .[tests]
+    - python -m mypy
+  rules:
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop"
     - if: $CI_COMMIT_BRANCH == "main"
 
 ###############

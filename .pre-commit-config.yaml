@@ -8,10 +8,11 @@ repos:
     -   id: check-yaml
     -   id: check-toml
     -   id: check-added-large-files
--   repo: https://github.com/pycqa/flake8
-    rev: 7.1.1
+-   repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.8
     hooks:
-    -   id: flake8
+    -   id: ruff-check
+    -   id: ruff-format
 -   repo: local
     hooks:
     -   id: pytest
@@ -21,9 +22,3 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
--   repo: https://github.com/psf/black
-    rev: 23.3.0
-    hooks:
-    -   id: black
-        name: black
-        entry: black

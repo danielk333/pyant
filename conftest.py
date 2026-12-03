@@ -4,7 +4,9 @@ import pytest
 def pytest_addoption(parser):
     parser.addoption(
         "--skipslow",
-        action="store_true", default=False, help="skip slow tests",
+        action="store_true",
+        default=False,
+        help="skip slow tests",
     )
 
 
