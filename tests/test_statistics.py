@@ -32,3 +32,31 @@ def test_default_element_pattern_integral_and_scalar_sampling():
     vector_gain, vector_k = statistics.monte_carlo_sample_gain(beam, params, 10, seed=4)
     assert_allclose(gain, vector_gain)
     assert_allclose(k, vector_k)
+
+
+def test_monte_carlo_normalization_for_full_sphere_and_upper_hemisphere():
+    beam = models.Array(np.zeros((3, 1, 1)))
+    params = models.ArrayParams(np.array([0.0, 0.0, 1.0]), c, beam.polarization)
+
+    # The default element has power z**2. Its mean over the sphere is 1/3,
+    # and confining the same pattern to the upper hemisphere halves its integral.
+    full = statistics.monte_carlo_gain_normalization(beam, params, seed=721)
+    upper = statistics.monte_carlo_gain_normalization(
+        beam, params, seed=721, upper_hemisphere_only=True
+    )
+    assert_allclose(full, 3, rtol=0.02)
+    assert_allclose(upper, 6, rtol=0.02)
+
+    # Use an independently sampled integral to check the normalized pattern.
+    integral = statistics.monte_carlo_integrate_gain_hemisphere(beam, params, 100_000, seed=22)
+    assert_allclose(upper * integral, 4 * np.pi, rtol=0.02)
+
+
+def test_cylindrical_aperture_has_approximately_unit_sphere_mean_gain():
+    beam = models.FiniteCylindricalParabola()
+    pointing = np.array([0.0, 0.0, 1.0])
+    # Treat the reflector as radiating into the forward hemisphere only.
+    # At eight wavelengths across, the aperture normalization is still approximate.
+    params = models.FiniteCylindricalParabolaParams(pointing, c, 8.0, 8.0, 8.0)
+    integral = statistics.monte_carlo_integrate_gain_hemisphere(beam, params, 500_000, seed=11)
+    assert_allclose(integral, 4 * np.pi, rtol=0.06)
