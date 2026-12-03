@@ -20,8 +20,10 @@
 # with the interpolated beam.
 
 import time
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
+
 import pyant
 
 beam = pyant.models.Gaussian(

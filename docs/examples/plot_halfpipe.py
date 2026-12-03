@@ -15,11 +15,11 @@
 
 # # Halfpipe radar
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 import spacecoords.spherical as sph
-import pyant
 
+import pyant
 
 beam = pyant.models.FiniteCylindricalParabola()
 param = pyant.models.FiniteCylindricalParabolaParams(
@@ -53,7 +53,11 @@ pyant.plotting.gain_heatmap(
 
 # +
 pyant.plotting.gain_heatmap_polar(
-    beam, param, min_elevation=80.0, resolution=501, cbar_min=0.0,
+    beam,
+    param,
+    min_elevation=80.0,
+    resolution=501,
+    cbar_min=0.0,
 )
 
 plt.show()

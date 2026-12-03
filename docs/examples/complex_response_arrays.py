@@ -15,8 +15,8 @@
 
 # # Complex response of array
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 
 import pyant
 
@@ -56,19 +56,12 @@ print(
     f"{beam.signals(k, param_lin)}"
 )
 print(
-    f"signals response from {k} of LHCP analysis when signal is LHCP:\n"
-    f"{beam.signals(k, param)}\n"
+    f"signals response from {k} of LHCP analysis when signal is LHCP:\n{beam.signals(k, param)}\n"
 )
 
 beam.polarization = np.array([1.0, 0.0])
-print(
-    f"\nGain from {k} of |H> analysis when signal is |H>:\n"
-    f"{beam.gain(k, param_lin)}"
-)
-print(
-    f"Gain from {k} of |H> analysis when signal is LHCP:\n"
-    f"{beam.gain(k, param)}\n"
-)
+print(f"\nGain from {k} of |H> analysis when signal is |H>:\n{beam.gain(k, param_lin)}")
+print(f"Gain from {k} of |H> analysis when signal is LHCP:\n{beam.gain(k, param)}\n")
 beam.polarization = np.array([1, 1j]) / np.sqrt(2)
 
 fig, (ax1, ax2) = plt.subplots(1, 2)
@@ -76,7 +69,5 @@ pyant.plotting.gain_heatmap(beam, param, resolution=200, min_elevation=60.0, ax=
 pyant.plotting.antenna_configuration(beam.antennas, z_axis=False, ax=ax2)
 
 fig, ax = plt.subplots()
-pyant.plotting.polarization_heatmap(
-    beam, param, k, resolution=200, ax=ax
-)
+pyant.plotting.polarization_heatmap(beam, param, k, resolution=200, ax=ax)
 plt.show()

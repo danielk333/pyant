@@ -17,6 +17,7 @@
 
 import matplotlib.pyplot as plt
 import numpy as np
+
 import pyant
 
 np.random.seed(1234)

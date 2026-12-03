@@ -15,11 +15,11 @@
 
 # # Airy disk antenna gain
 
+import matplotlib.pyplot as plt
 import numpy as np
 import scipy.constants as consts
-import matplotlib.pyplot as plt
-import pyant
 
+import pyant
 
 beam = pyant.models.Airy(
     peak_gain=10**4.81,

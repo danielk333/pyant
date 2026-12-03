@@ -120,7 +120,7 @@ interp_time = time.time() - start_time
 
 print(f"Heatmap plot antenna array: {array_time:.1e} seconds")
 print(f"Heatmap plot interpolated array: {interp_time:.1e} seconds")
-print(f"Speedup = factor of {array_time/interp_time:.2f}")
+print(f"Speedup = factor of {array_time / interp_time:.2f}")
 
 
 plt.show()

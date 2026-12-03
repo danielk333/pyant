@@ -14,10 +14,11 @@
 # ---
 
 
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.colors import BoundaryNorm
 from matplotlib.ticker import MaxNLocator
+
 import pyant
 
 # +
@@ -62,7 +63,7 @@ def make_steering_plot(
     np.seterr(**old)
 
     if ax is None:
-        fig, ax = plt.subplots(1, 1, figsize=(10, 6), dpi=80)
+        _, ax = plt.subplots(1, 1, figsize=(10, 6), dpi=80)
 
     bins = MaxNLocator(nbins=levels).tick_values(-8, np.nanmax(SdB))
     cmap = plt.get_cmap("plasma")

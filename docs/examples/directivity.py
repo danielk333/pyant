@@ -15,13 +15,12 @@
 
 # # Aperture to gain
 
+import matplotlib.pyplot as plt
 import numpy as np
 import scipy.constants
-import matplotlib.pyplot as plt
-import spacecoords.linalg as linalg
 import spacecoords.spherical as sph
-import pyant
 
+import pyant
 
 frequency = 46.5e6
 wavelength = scipy.constants.c / frequency

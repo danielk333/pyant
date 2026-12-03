@@ -16,10 +16,11 @@
 # # Vectorized gain functions
 
 import time
+
 import numpy as np
 import spacecoords.spherical as sph
-import pyant
 
+import pyant
 
 kn = 500
 beam = pyant.models.Airy(
@@ -55,7 +56,7 @@ vector_time = time.time() - start_time
 
 print(f'"Airy.gain" ({kn}) loop       performance: {loop_time:.1e} seconds')
 print(f'"Airy.gain" ({kn}) vectorized performance: {vector_time:.1e} seconds')
-print(f"Speedup = {loop_time/vector_time}")
+print(f"Speedup = {loop_time / vector_time}")
 
 
 # Can also do vectorized spherical arguments, there is some extra overhead for this feature
@@ -69,4 +70,4 @@ sph_vector_time = time.time() - start_time
 
 
 print(f'"Airy.sph_gain" ({kn}) vectorized performance: {sph_vector_time:.1e} seconds')
-print(f"Speedup = {vector_time/sph_vector_time}")
+print(f"Speedup = {vector_time / sph_vector_time}")

@@ -21,12 +21,8 @@ gain_floor = 10 ** (floor_db / 10)
 gains_db = 10 * np.log10(np.maximum(source_gain, gain_floor))
 nulls = np.arcsin(jn_zeros(1, 2) / (2 * np.pi * radius))
 half_window = np.radians(0.6)
-breakpoints = np.sort(
-    np.r_[angles[0], nulls - half_window, nulls + half_window, angles[-1]]
-)
-beam = models.PiecewisePolynomial.fit(
-    angles, gains_db, breakpoints, degree=[5, 8, 6, 8, 6]
-)
+breakpoints = np.sort(np.r_[angles[0], nulls - half_window, nulls + half_window, angles[-1]])
+beam = models.PiecewisePolynomial.fit(angles, gains_db, breakpoints, degree=[5, 8, 6, 8, 6])
 
 # Evaluate between the original sample angles.
 query = (angles[:-1] + angles[1:]) / 2

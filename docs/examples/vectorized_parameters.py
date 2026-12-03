@@ -14,10 +14,11 @@
 # # Vectorized beams
 
 import time
+
 import numpy as np
 import spacecoords.spherical as sph
-import pyant
 
+import pyant
 
 num = 500
 fs = np.linspace(200e6, 930e6, num=num)
@@ -32,7 +33,7 @@ params = pyant.models.AiryParams(
 )
 vector_params = pyant.models.AiryParams.replace_and_broadcast(
     parameters=params,
-    new_parameters=dict(frequency=fs),
+    new_parameters={"frequency": fs},
 )
 
 k_ang = np.stack(
@@ -68,5 +69,5 @@ print(
     f'"gain calculations" ({num}) vectorized performance: {ex_time_single_vectorized:.1e} seconds'
 )
 
-print(f"loop set    vs vectorized speedup = {ex_time_loop/ex_time_vectorized:.2f}")
-print(f"loop single vs vectorized speedup = {ex_time_loop/ex_time_single_vectorized:.2f}")
+print(f"loop set    vs vectorized speedup = {ex_time_loop / ex_time_vectorized:.2f}")
+print(f"loop single vs vectorized speedup = {ex_time_loop / ex_time_single_vectorized:.2f}")

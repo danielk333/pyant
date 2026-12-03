@@ -15,10 +15,10 @@
 
 # # Surface plot
 
-import numpy as np
 import matplotlib.pyplot as plt
-import pyant
+import numpy as np
 
+import pyant
 
 beam = pyant.models.Cassegrain(
     peak_gain=10**4.81,

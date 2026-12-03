@@ -15,9 +15,11 @@
 
 import pathlib
 import tempfile
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
 import spacecoords.spherical as sph
+
 import pyant
 
 # # Persisting beam patterns
@@ -35,7 +37,7 @@ param = pyant.models.AiryParams(
 )
 vector_param = pyant.models.AiryParams.replace_and_broadcast(
     parameters=param,
-    new_parameters=dict(frequency=fs),
+    new_parameters={"frequency": fs},
 )
 with tempfile.TemporaryDirectory() as tmp:
     path = pathlib.Path(tmp) / "my_params.npz"
@@ -60,12 +62,12 @@ pyant.plotting.gain_heatmap(beam_two, param_two, resolution=301, min_elevation=8
 ax2.set_title("Airy loaded form file")
 
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
-ax1.plot(fs*1e-6, 10*np.log10(beam.gain(k, vector_param)))
+ax1.plot(fs * 1e-6, 10 * np.log10(beam.gain(k, vector_param)))
 ax1.set_xlabel("Frequency [MHz]")
 ax1.set_ylabel("Gain @ 89 elevation [dB]")
 ax1.set_title("Airy")
 
-ax2.plot(fs*1e-6, 10*np.log10(beam_two.gain(k, vector_param_two)))
+ax2.plot(fs * 1e-6, 10 * np.log10(beam_two.gain(k, vector_param_two)))
 ax2.set_xlabel("Frequency [MHz]")
 ax2.set_ylabel("Gain @ 89 elevation [dB]")
 ax2.set_title("Airy loaded form file")

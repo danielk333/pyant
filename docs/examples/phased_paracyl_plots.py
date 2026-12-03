@@ -14,9 +14,10 @@
 # ---
 
 import numpy as np
-from matplotlib import pyplot as plt
 import spacecoords.spherical as sph
-import spacecoords.linalg as linalg
+from matplotlib import pyplot as plt
+from spacecoords import linalg
+
 import pyant
 from pyant.plotting import gain_heatmap, hemisphere_plot
 
@@ -140,7 +141,7 @@ def l2p_hemiplots(azim, elev, check=False):
         "contourf",
         preproc=None,
         ax=ah[0, 0],
-        p_kw=dict(levels=levels, cmap=cmap),
+        p_kw={"levels": levels, "cmap": cmap},
     )
     plt.colorbar(ph, ax=aa)
     _, aa, ph = hemisphere_plot(
@@ -148,7 +149,7 @@ def l2p_hemiplots(azim, elev, check=False):
         "contourf",
         preproc=None,
         ax=ah[0, 1],
-        p_kw=dict(levels=levels, cmap=cmap),
+        p_kw={"levels": levels, "cmap": cmap},
     )
     plt.colorbar(ph, ax=aa)
 
@@ -158,7 +159,7 @@ def l2p_hemiplots(azim, elev, check=False):
             "contourf",
             ax=ah[1, 0],
             preproc=None,
-            p_kw=dict(levels=levels, cmap=cmap),
+            p_kw={"levels": levels, "cmap": cmap},
         )
         plt.colorbar(ph, ax=aa)
         _, aa, ph = hemisphere_plot(
@@ -166,7 +167,7 @@ def l2p_hemiplots(azim, elev, check=False):
             "contourf",
             ax=ah[1, 1],
             preproc=None,
-            p_kw=dict(levels=levels, cmap=cmap),
+            p_kw={"levels": levels, "cmap": cmap},
         )
         plt.colorbar(ph, ax=aa)
 
@@ -178,16 +179,16 @@ def l2p_hemiplots(azim, elev, check=False):
 
     ah[0, 0].set_title(f"off-axis ({phit()}) M @ v")
     ah[0, 1].set_title(f"below-axis ({thet()}) M @ v")
-    ah[0, 0].set_ylabel(f'{mth_("k_y")}')
+    ah[0, 0].set_ylabel(f"{mth_('k_y')}")
 
     if check is False:
-        ah[0, 0].set_xlabel(f'{mth_("k_x")}')
-        ah[0, 1].set_xlabel(f'{mth_("k_x")}')
+        ah[0, 0].set_xlabel(f"{mth_('k_x')}")
+        ah[0, 1].set_xlabel(f"{mth_('k_x')}")
 
     else:
-        ah[1, 0].set_ylabel(f'{mth_("k_y")}')
-        ah[1, 0].set_xlabel(f'{mth_("k_x")}')
-        ah[1, 1].set_xlabel(f'{mth_("k_x")}')
+        ah[1, 0].set_ylabel(f"{mth_('k_y')}")
+        ah[1, 0].set_xlabel(f"{mth_('k_x')}")
+        ah[1, 1].set_xlabel(f"{mth_('k_x')}")
 
         if check == 1:
             ah[1, 0].set_title(f"off-axis ({phit()}) renormalized")
@@ -223,23 +224,21 @@ def test_local_to_pointing():
     def theta(az, el, v):
         return np.degrees(np.arcsin(uvec(el.dot(az.dot(v)))[1]))
 
-    xhat, yhat, zhat = np.eye(3)
-
     for elev in [0.0, 30.0, 45.0, 90.0]:
         print(f"\n *** Elevation {elev} *** ")
         printn("  ")
         for azim in [0, 90, 180, 270]:
             printn(f"az={azim:3} phi      theta  ")
-        print("")
+        print()
 
-        for k, label in zip(np.eye(3), ["xhat", "yhat", "zhat"]):
+        for k, label in zip(np.eye(3), ["xhat", "yhat", "zhat"], strict=True):
             printn(label + " ")
             for azim in [0.0, 90.0, 180.0, 270.0]:
                 printn(
                     f" {phi(Az(azim), El(elev), k):8.3f}  "
                     + f"{theta(Az(azim), El(elev), k):8.3f}    "
                 )
-            print("")
+            print()
 
 
 def compare(az=30, el=60, frq=60e6, with_old=False, **kw):
@@ -288,7 +287,7 @@ def compare(az=30, el=60, frq=60e6, with_old=False, **kw):
     ah[0, 0].set_xlim([-0.8, 0.2])
     ah[0, 1].set_xlim([-0.2, 0.8])
 
-    fh.suptitle(f"el={el}, frq={frq/1e6:.4g} MHz")
+    fh.suptitle(f"el={el}, frq={frq / 1e6:.4g} MHz")
     plt.show()
 
 

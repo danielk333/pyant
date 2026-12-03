@@ -16,9 +16,11 @@
 # # Phase steerable Half-pipe
 
 import itertools as it
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
 import spacecoords.spherical as sph
+
 import pyant
 
 
@@ -94,7 +96,7 @@ for i in range(len(phase_steering)):
         print(
             f"Pointing: az=0 deg, el={elevation[j]} deg, "
             + f"phase steering={phase_steering[i]} deg "
-            + f"-> Peak gain = {np.log10(g0)*10:8.3f} dB"
+            + f"-> Peak gain = {np.log10(g0) * 10:8.3f} dB"
         )
 
         axes[i, j].plot(*pa)

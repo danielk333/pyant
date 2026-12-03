@@ -15,11 +15,12 @@
 
 # # Aperture to gain
 
+import matplotlib.pyplot as plt
 import numpy as np
 import scipy.constants
-import matplotlib.pyplot as plt
-import spacecoords.linalg as linalg
 import spacecoords.spherical as sph
+from spacecoords import linalg
+
 import pyant
 
 # +
@@ -101,7 +102,7 @@ plt.show()
 # surface, and the input aperture are the same by definition, we can assume the wave has the same
 # phase and illumination across the aperture.
 #
-# If we here apply the Huygens–Fresnel principle at each point of the aperture, one way of
+# If we here apply the Huygens-Fresnel principle at each point of the aperture, one way of
 # visualizing it is thinking about it as a slit which the already plane wave (made plane by the
 # reflector) passes trough. It can be shown that the equations for the far field radiation
 # pattern in this case is exactly the two dimensional Fourier transform of the electromagnetic
@@ -142,9 +143,9 @@ plt.show()
 # the full resulting electromagnetic wave, however this would require much more complicated
 # equations and our current method is for now sufficient.
 #
-# For planar antenna arrays, the Huygens–Fresnel principle also work because here "each" point on
+# For planar antenna arrays, the Huygens-Fresnel principle also work because here "each" point on
 # the "aperture" is actually a small antenna radiating a wave modified by the individual antennas
-# radiation pattern (like the inclination factor in the classical Huygens–Fresnel formulation).
+# radiation pattern (like the inclination factor in the classical Huygens-Fresnel formulation).
 #
 # For antenna arrays we can usually calculate what we call the "array factor" which is basically
 # just the sum over all antennas receiving a plane wave with some incoming wave direction. Let us

@@ -52,7 +52,9 @@ gain = beam.sph_gain(90.0, 90.0 - tilt_deg - offset, params, degrees=True)
 with np.errstate(divide="ignore"):
     relative_db = 10 * np.log10(gain) - peak_db
 ax_cut.plot(offset, relative_db)
-ax_cut.set(xlabel="Angle from boresight [deg]", ylabel="Relative gain [dB]", ylim=(display_floor, 1))
+ax_cut.set(
+    xlabel="Angle from boresight [deg]", ylabel="Relative gain [dB]", ylim=(display_floor, 1)
+)
 ax_cut.set_title("Cut through the steering plane")
 ax_cut.grid(True)
 plt.show()

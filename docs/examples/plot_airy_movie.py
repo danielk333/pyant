@@ -19,8 +19,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 import spacecoords.spherical as sph
-import pyant
 
+import pyant
 
 beam = pyant.models.Airy(
     peak_gain=10**4.81,
