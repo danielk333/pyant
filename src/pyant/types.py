@@ -78,10 +78,10 @@ class Parameters:
 
     @classmethod
     def replace_and_broadcast(
-        cls: type[P],
-        parameters: P,
+        cls,
+        parameters: Self,
         new_parameters: dict[str, npt.NDArray],
-    ) -> P:
+    ) -> Self:
         """Replace parameters and broadcast unchanged scalar values to the new length."""
         if not new_parameters or new_parameters.keys() - parameters.keys:
             raise ParamError("Supply at least one replacement for an existing parameter")
@@ -109,7 +109,7 @@ class Parameters:
         np.savez(path, **data)
 
     @classmethod
-    def from_npz(cls: type[P], path: Path | str) -> P:
+    def from_npz(cls, path: Path | str) -> Self:
         """Load defining parameters from a numpy npz file and instantiate parameters"""
         with np.load(path) as dat:
             data = {key: dat[key] for key in dat}

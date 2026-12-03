@@ -4,12 +4,20 @@ from numpy.typing import NDArray
 from spacecoords import linalg
 
 from .beam import get_and_validate_k_shape
-from .types import NDArray_2xN, NDArray_3, NDArray_3xN, NDArray_MxM, NDArray_N, P, ParamError
+from .types import (
+    NDArray_2xN,
+    NDArray_3,
+    NDArray_3xN,
+    NDArray_MxM,
+    NDArray_N,
+    ParamError,
+    Parameters,
+)
 
 
 def local_to_pointing(
     k: NDArray_3xN | NDArray_3,
-    parameters: P,
+    parameters: Parameters,
 ) -> tuple[NDArray_N | float, NDArray_N | float]:
     """Convert from local wave vector direction to bore-sight relative
     longitudinal and transverse angles.
@@ -46,7 +54,7 @@ def local_to_pointing(
 def pointing_to_local(
     theta: NDArray_N | float,
     phi: NDArray_N | float,
-    parameters: P,
+    parameters: Parameters,
 ) -> NDArray_3xN | NDArray_3:
     """Convert from bore-sight relative longitudinal and transverse angles
     to a local unit direction in front of the aperture.
