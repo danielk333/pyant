@@ -23,6 +23,18 @@ def test_peak_gain():
     assert_allclose(beam.gain(params.pointing, params), antenna_count)
 
 
+def test_array_copy_keeps_element_callback_and_copies_positions():
+    class Element:
+        def __call__(self, k, polarization):
+            return np.stack((k[2], k[2]))
+
+    beam = pyant.models.Array(np.zeros((3, 2, 1)), antenna_element=Element())
+    cloned = beam.copy()
+    assert cloned.antenna_element is beam.antenna_element
+    cloned.antennas[0, 0, 0] = 3
+    assert_allclose(beam.antennas, 0)
+
+
 def test_two_element_array_factor():
     """Balanis CA (2016) Antenna Theory: Analysis and Design, 4th ed., section 6.2."""
     antennas = np.array([[0.0, 1.0], [0.0, 0.0], [0.0, 0.0]])
