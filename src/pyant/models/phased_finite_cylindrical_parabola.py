@@ -1,8 +1,7 @@
-#!/usr/bin/env python
-
 from dataclasses import dataclass
-import numpy as np
 from typing import ClassVar
+
+import numpy as np
 import scipy.constants
 
 from ..beam import Beam
@@ -70,12 +69,6 @@ class PhasedFiniteCylindricalParabola(Beam[PhasedFiniteCylindricalParabolaParams
     ):
         super().__init__()
         self.peak_gain = peak_gain
-
-    def copy(self):
-        """Return a copy of the current instance."""
-        return PhasedFiniteCylindricalParabola(
-            peak_gain=self.peak_gain,
-        )
 
     def normalize(
         self,
@@ -153,7 +146,9 @@ class PhasedFiniteCylindricalParabola(Beam[PhasedFiniteCylindricalParabolaParams
 
         return g * g0
 
-    def _nominal_phase_steering(self, phi, degrees=False):
+    def _nominal_phase_steering(
+        self, phi: NDArray_N | float, degrees: bool = False
+    ) -> NDArray_N | float:
         """
         For a desired pointing `phi`, compute the phase gradient that
         places the maximum of the array factor at `phi`.

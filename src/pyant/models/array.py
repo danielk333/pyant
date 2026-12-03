@@ -1,29 +1,31 @@
-#!/usr/bin/env python
-
+from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
-from typing import Callable, ClassVar
-from numpy.typing import NDArray
+from typing import ClassVar
 
-import scipy.constants
 import numpy as np
+import scipy.constants
+from numpy.typing import NDArray
+from typing_extensions import Self
 
 from ..beam import Beam, get_and_validate_k_shape
 from ..types import (
     NDArray_2,
+    NDArray_2xN,
     NDArray_3,
-    NDArray_N,
+    NDArray_3xN,
+    NDArray_3xNxM,
     NDArray_M,
     NDArray_Mx2,
-    NDArray_2xN,
-    NDArray_3xN,
-    NDArray_MxN,
-    NDArray_MxM,
-    NDArray_3xNxM,
     NDArray_Mx2xN,
+    NDArray_MxM,
+    NDArray_MxN,
+    NDArray_N,
     Parameters,
 )
 
 AntennaGain = Callable[[NDArray_3 | NDArray_3xN, NDArray_2 | NDArray_2xN], NDArray_2xN]
+_DEFAULT_POLARIZATION = np.array([1, 1j]) / np.sqrt(2)
 
 
 def default_element(
@@ -93,7 +95,7 @@ class Array(Beam[ArrayParams]):
         antennas: NDArray_3xN | NDArray_3xNxM | list[NDArray_3xN],
         mutual_coupling_matrix: NDArray_MxM | None = None,
         antenna_element: AntennaGain = default_element,
-        polarization: NDArray_2 = np.array([1, 1j]) / np.sqrt(2),
+        polarization: NDArray_2 = _DEFAULT_POLARIZATION,
         scaling_factor: float = 1.0,
     ):
         super().__init__()
@@ -116,22 +118,9 @@ class Array(Beam[ArrayParams]):
         self.antenna_element = antenna_element
         self.scaling_factor = scaling_factor
 
-    def copy(self):
-        """Return a copy of the current instance."""
-        mem = self.mutual_coupling_matrix
-        if mem is not None:
-            mem = mem.copy()
-        if isinstance(self.antennas, list):
-            antennas = [x.copy() for x in self.antennas]
-        else:
-            antennas = self.antennas.copy()
-        return Array(
-            antennas=antennas,
-            polarization=self.polarization.copy(),
-            mutual_coupling_matrix=mem,
-            antenna_element=self.antenna_element,
-            scaling_factor=self.scaling_factor,
-        )
+    def copy(self) -> Self:
+        """Return an independent array configuration using the same element callback."""
+        return deepcopy(self, {id(self.antenna_element): self.antenna_element})
 
     @property
     def antenna_number(self) -> int:
@@ -149,9 +138,7 @@ class Array(Beam[ArrayParams]):
         else:
             return self.antennas.shape[2]
 
-    def gain(
-        self, k: NDArray_3xN | NDArray_3, parameters: ArrayParams
-    ) -> NDArray_N | float:
+    def gain(self, k: NDArray_3xN | NDArray_3, parameters: ArrayParams) -> NDArray_N | float:
         """Gain of the antenna array."""
         g = self.channel_signals(k, parameters)
 
@@ -231,9 +218,7 @@ class Array(Beam[ArrayParams]):
             else:
                 grp = self.antennas[:, :, channel]
 
-            spat_wave = np.exp(
-                1j * np.pi * 2.0 * np.sum(grp[:, :, None] * kp[:, None, :], axis=0)
-            )
+            spat_wave = np.exp(1j * np.pi * 2.0 * np.sum(grp[:, :, None] * kp[:, None, :], axis=0))
 
             psi[i, :, :] = spat_wave.sum(axis=0) * pol
 

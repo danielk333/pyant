@@ -1,18 +1,16 @@
-#!/usr/bin/env python
-
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Type, TypeVar
+from typing import ClassVar
+
 import numpy as np
 import scipy.constants
 import scipy.special
-import spacecoords.linalg as linalg
+from spacecoords import linalg
+from typing_extensions import Self
 
 from ..beam import Beam, get_and_validate_k_shape
 from ..types import NDArray_3, NDArray_3xN, NDArray_N, Parameters
-
-T = TypeVar("T", bound="Airy")
 
 
 @dataclass
@@ -59,30 +57,22 @@ class Airy(Beam[AiryParams]):
         self.peak_gain = peak_gain
         self.zero_limit_eps = zero_limit_eps
 
-    def to_json(self, path: Path):
-        data = dict(
-            peak_gain=self.peak_gain,
-            zero_limit_eps=self.zero_limit_eps,
-        )
+    def to_json(self, path: Path) -> None:
+        data = {
+            "peak_gain": self.peak_gain,
+            "zero_limit_eps": self.zero_limit_eps,
+        }
         with open(path, "w") as fh:
             json.dump(data, fh)
 
     @classmethod
-    def from_json(cls: Type[T], path: Path) -> T:
-        with open(path, "r") as fh:
+    def from_json(cls, path: Path) -> Self:
+        with open(path) as fh:
             data = json.load(fh)
         return cls(
             peak_gain=data["peak_gain"],
             zero_limit_eps=data["zero_limit_eps"],
         )
-
-    def copy(self):
-        """Return a copy of the current instance."""
-        beam = Airy(
-            peak_gain=self.peak_gain,
-            zero_limit_eps=self.zero_limit_eps,
-        )
-        return beam
 
     def gain(self, k: NDArray_3xN | NDArray_3, parameters: AiryParams) -> NDArray_N | float:
         size = parameters.size()
@@ -115,7 +105,7 @@ class Airy(Beam[AiryParams]):
         else:
             g = np.empty((len(alph),), dtype=np.float64)
         g[not_inds] = self.peak_gain
-        g[inds] = self.peak_gain * ((2.0 * jn_val[inds] / alph[inds])) ** 2.0
+        g[inds] = self.peak_gain * (2.0 * jn_val[inds] / alph[inds]) ** 2.0
 
         if scalar_output:
             g = g[0]

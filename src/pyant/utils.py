@@ -1,8 +1,10 @@
 import numpy as np
 import spacecoords.spherical as sph
-import spacecoords.linalg as linalg
+from numpy.typing import NDArray
+from spacecoords import linalg
+
 from .beam import get_and_validate_k_shape
-from .types import NDArray_3, NDArray_3xN, NDArray_N, P, ParamError
+from .types import NDArray_2xN, NDArray_3, NDArray_3xN, NDArray_MxM, NDArray_N, P, ParamError
 
 
 def local_to_pointing(
@@ -73,7 +75,7 @@ def _clint(p: float, c: float, lim: float = 1) -> tuple[float, float]:
     return x[0], x[1]
 
 
-def compute_j_grid(resolution: int):
+def compute_j_grid(resolution: int) -> tuple[NDArray_2xN, NDArray_MxM, NDArray_MxM]:
     """Compute a grid of polarizations with given resolution"""
     size = resolution**2
     thx = np.linspace(0, 2 * np.pi, num=resolution)
@@ -89,7 +91,9 @@ def compute_j_grid(resolution: int):
     return jones_vecs, thxmat, thymat
 
 
-def compute_k_grid(pointing: NDArray_3, resolution: int, centered: bool, cmin: float):
+def compute_k_grid(
+    pointing: NDArray_3, resolution: int, centered: bool, cmin: float
+) -> tuple[NDArray_N, NDArray[np.float64], NDArray_3xN, NDArray[np.bool_], NDArray_N, NDArray_N]:
     """Compute a grid of wave vector directions with given resolution"""
     if centered:
         kx = np.linspace(*_clint(pointing[0], cmin), num=resolution)

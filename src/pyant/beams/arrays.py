@@ -34,7 +34,7 @@ def equidistant_archimedian_spiral(
     if not math.isfinite(range_coefficient) or range_coefficient == 0:
         raise ValueError("range_coefficient must be finite and nonzero")
 
-    def arc_length_residual(theta, target):
+    def arc_length_residual(theta: float, target: float) -> float:
         # Integrate the unit spiral speed sqrt(1 + theta**2).
         # https://math.stackexchange.com/questions/1371668
         return (theta * math.hypot(1, theta) + math.asinh(theta)) / 2 - target
@@ -66,10 +66,10 @@ def circular_array(
     array_kwargs: dict | None = None,
 ) -> Array:
     xmat, ymat = np.meshgrid(
-        np.arange(-array_radius, array_radius + antenna_spacing, antenna_spacing) + antenna_spacing
-        * 0.5,
-        np.arange(-array_radius, array_radius + antenna_spacing, antenna_spacing) + antenna_spacing
-        * 0.5,
+        np.arange(-array_radius, array_radius + antenna_spacing, antenna_spacing)
+        + antenna_spacing * 0.5,
+        np.arange(-array_radius, array_radius + antenna_spacing, antenna_spacing)
+        + antenna_spacing * 0.5,
     )
     xmat = xmat.reshape((xmat.size,))
     ymat = ymat.reshape((ymat.size,))

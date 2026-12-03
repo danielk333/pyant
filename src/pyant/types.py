@@ -4,11 +4,13 @@ but not too verbose in the code itself.
 """
 
 from copy import deepcopy
-from pathlib import Path
 from dataclasses import dataclass, fields
-from typing import TypeVar, Type
-import numpy.typing as npt
+from pathlib import Path
+from typing import TypeVar
+
 import numpy as np
+import numpy.typing as npt
+from typing_extensions import Self
 
 
 class SizeError(ValueError):
@@ -66,7 +68,7 @@ class Parameters:
     scalar, e.g. 'pointing' is a `(3,)` vector when it is a scalar.
     """
 
-    def copy(self: P) -> P:
+    def copy(self) -> Self:
         kwargs = {key: deepcopy(getattr(self, key)) for key in self.keys}
         return self.__class__(**kwargs)
 
@@ -76,7 +78,7 @@ class Parameters:
 
     @classmethod
     def replace_and_broadcast(
-        cls: Type[P],
+        cls: type[P],
         parameters: P,
         new_parameters: dict[str, npt.NDArray],
     ) -> P:
@@ -94,18 +96,20 @@ class Parameters:
         for key in parameters.keys:
             if key not in data:
                 value = np.asarray(getattr(parameters, key))
-                data[key] = value if vectorized else np.broadcast_to(
-                    value[..., None], (*value.shape, vector_len)
-                ).copy()
+                data[key] = (
+                    value
+                    if vectorized
+                    else np.broadcast_to(value[..., None], (*value.shape, vector_len)).copy()
+                )
         return cls(**data)
 
-    def to_npz(self, path: Path | str):
+    def to_npz(self, path: Path | str) -> None:
         """Write defining parameters to a numpy npz file"""
         data = {key.name: getattr(self, key.name) for key in fields(self)}
         np.savez(path, **data)
 
     @classmethod
-    def from_npz(cls: Type[P], path: Path | str) -> P:
+    def from_npz(cls: type[P], path: Path | str) -> P:
         """Load defining parameters from a numpy npz file and instantiate parameters"""
         with np.load(path) as dat:
             data = {key: dat[key] for key in dat}
@@ -132,9 +136,10 @@ class Parameters:
         else:
             return None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Check that all the input parameters line up with the parameter restrictions."""
         sizes = []
+        size: int | None
         for key in fields(self):
             val = getattr(self, key.name)
             val_shape = getattr(self, key.name + "_shape")

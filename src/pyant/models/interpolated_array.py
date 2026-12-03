@@ -1,6 +1,6 @@
-import copy
 from dataclasses import dataclass
-from typing import ClassVar
+from os import PathLike
+from typing import Any, BinaryIO, ClassVar, cast
 
 import numpy as np
 import scipy.interpolate
@@ -17,7 +17,7 @@ from ..types import (
 from . import array
 
 
-def plane_wave_compund(kp, r):
+def plane_wave_compund(kp: NDArray_3xN, r: NDArray_MxN) -> NDArray_MxN:
     """The complex plane wave function.
 
     Parameters
@@ -62,49 +62,44 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
 
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self.channels = None
-        self.interp_dims = None
-        self.interpolated = None
-        self.interpolated_antenna = None
-        self.interpolated_channels = None
-        self.channel_centers = None
+        self.channels: int | None = None
+        self.interp_dims: int | None = None
+        self.interpolated: scipy.interpolate.RegularGridInterpolator | None = None
+        self.interpolated_antenna: scipy.interpolate.RegularGridInterpolator | None = None
+        self.interpolated_channels: (
+            list[scipy.interpolate.RegularGridInterpolator | None] | None
+        ) = None
+        self.channel_centers: NDArray_MxN | None = None
         self._gain_scale = 1.0
 
-    def copy(self):
-        """Return a copy of the current instance."""
-        bm = InterpolatedArray()
-        bm.channels = self.channels
-        bm.interp_dims = self.interp_dims
-        bm.interpolated = copy.deepcopy(self.interpolated)
-        bm.interpolated_antenna = copy.deepcopy(self.interpolated_antenna)
-        bm.interpolated_channels = copy.deepcopy(self.interpolated_channels)
-        bm.channel_centers = copy.deepcopy(self.channel_centers)
-        bm._gain_scale = self._gain_scale
-        return bm
-
-    def save(self, fname):
+    def save(self, fname: str | PathLike[str] | BinaryIO) -> None:
+        if self.channels is None or self.interpolated_channels is None:
+            raise ValueError("Generate or load an interpolation before saving it")
         datas = {
-            f"interp_chan{ind}": self.interpolated_channels[ind]
-            for ind in range(self.channels)
-            if self.interpolated_channels[ind] is not None
+            f"interp_chan{ind}": np.asarray(interpolator)
+            for ind, interpolator in enumerate(self.interpolated_channels)
+            if interpolator is not None
         }
-        datas["interpolated"] = self.interpolated
-        datas["interpolated_element_response"] = self.interpolated_antenna
-        datas["channels"] = np.int64(self.channels)
-        datas["channel_centers"] = self.channel_centers
-        datas["interp_dims"] = self.interp_dims
-        datas["gain_scale"] = self._gain_scale
-        np.savez(fname, **datas)
+        datas["interpolated"] = np.asarray(self.interpolated)
+        datas["interpolated_element_response"] = np.asarray(self.interpolated_antenna)
+        datas["channels"] = np.asarray(self.channels, dtype=np.int64)
+        datas["channel_centers"] = np.asarray(self.channel_centers)
+        datas["interp_dims"] = np.asarray(self.interp_dims)
+        datas["gain_scale"] = np.asarray(self._gain_scale)
+        # All archive keys are generated here and are distinct from NumPy's options.
+        np.savez(fname, **cast(dict[str, Any], datas))
 
-    def load(self, fname):
+    def load(self, fname: str | PathLike[str] | BinaryIO) -> None:
         with np.load(fname, allow_pickle=True) as data:
             channels = int(data["channels"])
             channel_centers = data["channel_centers"]
             interp_dims = int(data["interp_dims"])
             channel_keys = [f"interp_chan{ind}" for ind in range(channels)]
-            channel_interpolators = [data[key].item() if key in data else None for key in channel_keys]
+            channel_interpolators = [
+                data[key].item() if key in data else None for key in channel_keys
+            ]
             total_interpolator = data["interpolated"].item()
             element_interpolator = data["interpolated_element_response"].item()
             gain_scale = float(data["gain_scale"])
@@ -124,7 +119,7 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         min_elevation: float = 0.0,
         interpolate_channels: list[int] | None = None,
         resolution: tuple[int, int] | tuple[int, int, int] = (1000, 1000),
-    ):
+    ) -> None:
         """Generate an interpolated version of Array
 
         Parameters
@@ -173,9 +168,9 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
 
         size = kp.shape[1]
         sum_psi = np.zeros((size,), dtype=np.complex128)
-        channel_interpolators: list[scipy.interpolate.RegularGridInterpolator | None] = (
-            [None] * beam.channels
-        )
+        channel_interpolators: list[scipy.interpolate.RegularGridInterpolator | None] = [
+            None
+        ] * beam.channels
         channel_centers = np.zeros((beam.channels, 3))
         pol_grid = np.broadcast_to(pol[:, None], (2, int(np.count_nonzero(visible))))
         element = beam.antenna_element(k[:, visible], pol_grid)
@@ -243,6 +238,13 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         """
         size = parameters.size()
         k_len = get_and_validate_k_shape(size, k)
+        if (
+            self.channels is None
+            or self.interpolated_channels is None
+            or self.interpolated_antenna is None
+            or self.channel_centers is None
+        ):
+            raise ValueError("Generate or load an interpolation before evaluating channel signals")
         channel_indices = range(self.channels) if channels is None else channels
         if k_len == 0 or size == 0:
             return np.empty((len(channel_indices), 0), dtype=np.complex128)
@@ -284,6 +286,8 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
         k_len = get_and_validate_k_shape(size, k)
         if k_len == 0 or size == 0:
             return np.empty((0,), dtype=np.float64)
+        if self.interpolated is None or self.interpolated_antenna is None:
+            raise ValueError("Generate or load an interpolation before evaluating gain")
         scalar_output = size is None and k_len is None
 
         p = parameters.pointing
@@ -306,7 +310,7 @@ class InterpolatedArray(Beam[InterpolatedArrayParams]):
 
         ant_response = self.interpolated_antenna(kn[:2, ...].T)
 
-        g = (g * np.abs(ant_response))**2 * self._gain_scale
+        g = (g * np.abs(ant_response)) ** 2 * self._gain_scale
         if scalar_output:
             g = g[0]
         return g

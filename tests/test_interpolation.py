@@ -164,7 +164,9 @@ def test_interpolated_channel_phase_at_cell_interiors_on_a_long_baseline(dimensi
     baseline = np.array([25.0, -12.0, 9.0])
     half_spacing = 0.3  # The second channel is a symmetric two-element array.
     offset = np.array([half_spacing, 0.0, 0.0])
-    source = models.Array([np.zeros((3, 1)), np.column_stack((baseline - offset, baseline + offset))])
+    source = models.Array(
+        [np.zeros((3, 1)), np.column_stack((baseline - offset, baseline + offset))]
+    )
     source_params = models.ArrayParams(ZENITH, c, source.polarization)  # 1 m wavelength.
     resolution = 31
     min_elevation = 60.0

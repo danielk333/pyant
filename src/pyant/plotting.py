@@ -1,25 +1,31 @@
-#!/usr/bin/env python
-
 """Useful coordinate related functions."""
 
-from typing import Callable, Iterable, cast
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any, cast
+
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import mpl_toolkits.mplot3d as mpl3d
 import numpy as np
 import spacecoords.spherical as sph
-import matplotlib.pyplot as plt
-import matplotlib as mpl
-import mpl_toolkits.mplot3d as mpl3d
-
 from matplotlib import animation
 from matplotlib.colors import BoundaryNorm
 from matplotlib.projections.polar import PolarAxes
 from matplotlib.ticker import MaxNLocator
 
-from .beam import Beam
-from .types import Parameters, NDArray_3xN, NDArray_3xNxM, NDArray_3
 from . import utils
+from .beam import Beam
+from .types import NDArray_2, NDArray_3, NDArray_3xN, NDArray_3xNxM, P, Parameters
 
 
-def add_circle(ax, c, r, fmt="k--", *args, **kw):
+def add_circle(
+    ax: plt.Axes,
+    c: Sequence[float] | NDArray_2,
+    r: float,
+    fmt: str = "k--",
+    *args: Any,
+    **kw: Any,
+) -> None:
     th = np.linspace(0, 2 * np.pi, 180)
     ax.plot(c[0] + r * np.cos(th), c[1] + r * np.sin(th), fmt, *args, **kw)
 
@@ -124,7 +130,7 @@ def gains(
     k = sph.sph_to_cart(k_ang, degrees=True)
 
     S = np.zeros((resolution, len(beams)))
-    for bind, (beam, param) in enumerate(zip(beams, params)):
+    for bind, (beam, param) in enumerate(zip(beams, params, strict=False)):
         S[:, bind] = beam.gain(k, param)
     lns = []
     for bind in range(len(beams)):
@@ -267,27 +273,23 @@ def polarization_heatmap(
     for ind in range(jones_vecs.shape[1]):
         param_c.polarization = jones_vecs[:, ind]  # type: ignore[attr-defined]
         g[ind] = beam.gain(k, param_c)
-    g = g.reshape(resolution, resolution)
+    gain = g.reshape(resolution, resolution)
 
     with np.errstate(divide="ignore", invalid="ignore"):
-        gdB = np.log10(g) * 10.0
+        gdB = np.log10(gain) * 10.0
 
     if cmap is None:
         cmap = plt.get_cmap("plasma")
 
     if levels is None:
-        conf = ax.pcolormesh(
-            np.degrees(thxmat), np.degrees(thymat), gdB, cmap=cmap, vmin=0
-        )
+        conf = ax.pcolormesh(np.degrees(thxmat), np.degrees(thymat), gdB, cmap=cmap, vmin=0)
     else:
         # Recipe at
         # https://matplotlib.org/3.1.3/gallery/images_contours_and_fields/pcolormesh_levels.html
         finite = gdB[np.isfinite(gdB)]
         bins = MaxNLocator(nbins=levels).tick_values(finite.min(), finite.max())
         norm = BoundaryNorm(bins, ncolors=cmap.N, clip=True)
-        conf = ax.pcolormesh(
-            np.degrees(thxmat), np.degrees(thymat), gdB, cmap=cmap, norm=norm
-        )
+        conf = ax.pcolormesh(np.degrees(thxmat), np.degrees(thymat), gdB, cmap=cmap, norm=norm)
 
     ax.axis("scaled")
     ax.set_clip_box(ax.bbox)
@@ -380,9 +382,7 @@ def gain_heatmap(
         cmap = plt.get_cmap("plasma")
 
     if levels is None:
-        conf = ax.pcolormesh(
-            K[:, :, 0], K[:, :, 1], SdB, cmap=cmap, vmin=cbar_min, vmax=cbar_max
-        )
+        conf = ax.pcolormesh(K[:, :, 0], K[:, :, 1], SdB, cmap=cmap, vmin=cbar_min, vmax=cbar_max)
     else:
         # Recipe at
         # https://matplotlib.org/3.1.3/gallery/images_contours_and_fields/pcolormesh_levels.html
@@ -553,10 +553,10 @@ def hemisphere_plot(
     func: Callable,
     plotfunc: Callable | str,
     preproc: str | None = "dbp",
-    f_args: list = [],
-    f_kw: dict = {},
-    p_args: list = [],
-    p_kw: dict = {},
+    f_args: Sequence[Any] = (),
+    f_kw: Mapping[str, Any] | None = None,
+    p_args: Sequence[Any] = (),
+    p_kw: Mapping[str, Any] | None = None,
     resolution: int = 201,
     ax: plt.Axes | None = None,
     min_elevation: float = 0.0,
@@ -607,7 +607,7 @@ def hemisphere_plot(
     cmin = np.cos(np.radians(min_elevation))
     S, K, k, inds, _, _ = utils.compute_k_grid(pointing, resolution, centered is not None, cmin)
     plotfunc_ = getattr(ax, plotfunc) if isinstance(plotfunc, str) else plotfunc
-    values = np.asarray(func(k[:, inds], *f_args, **f_kw)).ravel()
+    values = np.asarray(func(k[:, inds], *f_args, **(f_kw or {}))).ravel()
     if preproc == "abs":
         values = np.abs(values)
     elif preproc == "dba":
@@ -620,17 +620,19 @@ def hemisphere_plot(
         raise ValueError(f"Unknown preprocessor {preproc!r}")
     S = S.astype(np.result_type(S, values))
     S[inds] = values
-    hh = plotfunc_(K[:, :, 0], K[:, :, 1], S.reshape(resolution, resolution), *p_args, **p_kw)
+    hh = plotfunc_(
+        K[:, :, 0], K[:, :, 1], S.reshape(resolution, resolution), *p_args, **(p_kw or {})
+    )
     ax.axis("scaled")
 
     return fig, ax, hh
 
 
 def gain_heatmap_movie(
-    beam: Beam,
-    param: Parameters,
-    iterable: Iterable,
-    param_update: Callable[[Parameters, int], Parameters],
+    beam: Beam[P],
+    param: P,
+    iterable: Iterable[int],
+    param_update: Callable[[P, int], P],
     resolution: int = 201,
     min_elevation: float = 0.0,
     levels: int = 20,
@@ -646,7 +648,7 @@ def gain_heatmap_movie(
     ) = None,
     fps: int = 20,
     blit: bool = True,
-):
+) -> tuple[plt.Figure, plt.Axes, mpl.collections.QuadMesh, animation.FuncAnimation]:
     """
     Animates a movie of a heatmap
     """
@@ -670,12 +672,12 @@ def gain_heatmap_movie(
         pointing = param.pointing  # type: ignore
 
     cmin = np.cos(np.radians(min_elevation))
-    S, K, k, inds, kx, ky = utils.compute_k_grid(pointing, resolution, centered, cmin)
+    samples, _, k, inds, _, _ = utils.compute_k_grid(pointing, resolution, centered, cmin)
 
-    def run(it, fig, ax, mesh, beam, resolution, S, k, inds):
+    def run(it: int) -> list[mpl.collections.QuadMesh]:
         new_param = param_update(param, it)
-        S[inds] = beam.gain(k[:, inds], new_param).flatten()
-        S = S.reshape(resolution, resolution)
+        samples[inds] = np.asarray(beam.gain(k[:, inds], new_param)).ravel()
+        S = samples.reshape(resolution, resolution)
 
         old = np.seterr(invalid="ignore")
         SdB = np.log10(S) * 10.0
@@ -683,7 +685,8 @@ def gain_heatmap_movie(
         mesh.update({"array": SdB.ravel()})
 
         if plot_update is not None:
-            fig, ax, mesh = plot_update(fig, ax, mesh)
+            _, _, updated_mesh = plot_update(fig, ax, mesh)
+            return [updated_mesh]
 
         return [mesh]
 
@@ -694,7 +697,6 @@ def gain_heatmap_movie(
         blit=blit,
         interval=1.0e3 / float(fps),
         repeat=True,
-        fargs=(fig, ax, mesh, beam, resolution, S, k, inds),
     )
 
     return fig, ax, mesh, ani

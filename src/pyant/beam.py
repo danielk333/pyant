@@ -1,10 +1,13 @@
-#!/usr/bin/env python
-
 """Defines an antenna's or entire radar system's radiation pattern"""
+
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from typing import Generic
+
 import spacecoords.spherical as sph
-from .types import NDArray_3xN, NDArray_3, NDArray_N, P, SizeError
+from typing_extensions import Self
+
+from .types import NDArray_3, NDArray_3xN, NDArray_N, P, SizeError
 
 
 def get_and_validate_k_shape(param_size: int | None, k: NDArray_3xN | NDArray_3) -> int | None:
@@ -49,13 +52,16 @@ class Beam(ABC, Generic[P]):
 
     """
 
-    def copy(self):
+    def copy(self) -> Self:
         """Return a copy of the current instance."""
-        raise NotImplementedError("")
+        return deepcopy(self)
 
     def normalize(self, parameters: P) -> NDArray_N | float:
         """Calculate the factor that converts a scaled pattern to directive gain."""
-        raise NotImplementedError("")
+        raise NotImplementedError(
+            "This model has no analytic normalization. "
+            "Use statistics.monte_carlo_gain_normalization to normalize its evaluated gain."
+        )
 
     @abstractmethod
     def gain(self, k: NDArray_3xN | NDArray_3, parameters: P) -> NDArray_N | float:
@@ -77,7 +83,6 @@ class Beam(ABC, Generic[P]):
             is a `(n,)` vector of gains.
 
         """
-        pass
 
     def sph_gain(
         self,

@@ -1,22 +1,20 @@
-#!/usr/bin/env python
-
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Type, TypeVar
+from typing import ClassVar
+
 import numpy as np
 import scipy.special
-import spacecoords.linalg as linalg
+from spacecoords import linalg
+from typing_extensions import Self
 
 from ..beam import Beam, get_and_validate_k_shape
 from ..types import NDArray_3, NDArray_3xN, NDArray_N, Parameters
 
-T = TypeVar("T", bound="Cassegrain")
-
 
 def calculate_cassegrain_AB(
     theta: NDArray_N | float, lam: NDArray_N | float, a0: NDArray_N | float, a1: NDArray_N | float
-):
+) -> tuple[NDArray_N | float, NDArray_N | float]:
     """Return the factors of the annular-aperture pattern for diameters a0 and a1."""
     scale = lam / (np.pi * np.sin(theta))
     A = (scale / (a0**2 - a1**2)) ** 2
@@ -93,27 +91,19 @@ class Cassegrain(Beam[CassegrainParams]):
         self.min_off_axis = min_off_axis
         self.peak_gain = peak_gain
 
-    def to_json(self, path: Path):
+    def to_json(self, path: Path) -> None:
         data = {"peak_gain": self.peak_gain, "min_off_axis": self.min_off_axis}
         with open(path, "w") as fh:
             json.dump(data, fh)
 
     @classmethod
-    def from_json(cls: Type[T], path: Path) -> T:
-        with open(path, "r") as fh:
+    def from_json(cls, path: Path) -> Self:
+        with open(path) as fh:
             data = json.load(fh)
         return cls(
             peak_gain=data["peak_gain"],
             min_off_axis=data["min_off_axis"],
         )
-
-    def copy(self):
-        """Return a copy of the current instance."""
-        beam = Cassegrain(
-            peak_gain=self.peak_gain,
-            min_off_axis=self.min_off_axis,
-        )
-        return beam
 
     def gain(self, k: NDArray_3xN | NDArray_3, parameters: CassegrainParams) -> NDArray_N | float:
         size = parameters.size()

@@ -1,8 +1,7 @@
-#!/usr/bin/env python
-
 from dataclasses import dataclass
-import numpy as np
 from typing import ClassVar
+
+import numpy as np
 import scipy.constants
 
 from ..beam import Beam
@@ -68,12 +67,6 @@ class FiniteCylindricalParabola(Beam[FiniteCylindricalParabolaParams]):
         """Calculate the normalization for an aperture large compared with the wavelength."""
         wavelength = scipy.constants.c / parameters.frequency
         return 4 * np.pi * parameters.aperture_width * parameters.height / wavelength**2
-
-    def copy(self):
-        """Return a copy of the current instance."""
-        return FiniteCylindricalParabola(
-            peak_gain=self.peak_gain,
-        )
 
     def gain(
         self,

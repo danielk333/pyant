@@ -125,7 +125,7 @@ def test_steered_gaussian_matches_aperture_fourier_integral():
     def aperture_voltage(offset):
         # The 2D integral separates into two 1D integrals. Integrate in units of taper_sigma.
         def integrand(t):
-            return np.exp(-t**2 / 2) * np.cos(2 * np.pi * taper_sigma * offset * t)
+            return np.exp(-(t**2) / 2) * np.cos(2 * np.pi * taper_sigma * offset * t)
 
         return quad(integrand, -9, 9)[0] / np.sqrt(2 * np.pi)
 

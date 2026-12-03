@@ -66,13 +66,6 @@ class Gaussian(Beam[GaussianParams]):
         self.min_off_axis = min_off_axis
         self.peak_gain = peak_gain
 
-    def copy(self):
-        """Return a copy of the current instance."""
-        return Gaussian(
-            peak_gain=self.peak_gain,
-            min_off_axis=self.min_off_axis,
-        )
-
     def gain(self, k: NDArray_3xN | NDArray_3, parameters: GaussianParams) -> NDArray_N | float:
         size = parameters.size()
         k_len = get_and_validate_k_shape(size, k)
@@ -99,5 +92,5 @@ class Gaussian(Beam[GaussianParams]):
         aperture_offset = offset - np.sum(offset * normal, axis=0) * normal
         # A broadside look at the half-power angle has projected offset sin(half_angle).
         half_angle = alph * lam / (4 * radius)
-        exponent = np.log(2) * np.sum(aperture_offset**2, axis=0) / np.sin(half_angle)**2
+        exponent = np.log(2) * np.sum(aperture_offset**2, axis=0) / np.sin(half_angle) ** 2
         return self.peak_gain * np.where(scan_cosine >= 0, scan_cosine, np.nan) * np.exp(-exponent)

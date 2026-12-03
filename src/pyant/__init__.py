@@ -1,8 +1,9 @@
-#!/usr/bin/env python
+"""Radar antenna models and tools for evaluating their radiation patterns."""
 
-""" """
-import types as _t
 import importlib.util
+import types as _t
+from typing import NoReturn
+
 from .version import __version__
 
 # Modules
@@ -11,7 +12,7 @@ if importlib.util.find_spec("matplotlib") is not None:
 else:
 
     class _MissingModule(_t.ModuleType):
-        def __getattr__(self, name):
+        def __getattr__(self, name: str) -> NoReturn:
             raise ImportError(
                 "The optional dependency `matplotlib` for 'plotting' module is missing.\n"
                 "Install it with `pip install pyant[plotting]` or `pip install matplotlib`."
@@ -19,11 +20,7 @@ else:
 
     plotting = _MissingModule("plotting")
 
-from . import models
-from . import statistics
-from . import beams
-from . import types
+from . import beams, models, statistics, types
 
 # from . import clib
-
 from .beam import Beam

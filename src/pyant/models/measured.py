@@ -1,12 +1,9 @@
-#!/usr/bin/env python
-
-import copy
 from dataclasses import dataclass
 from typing import ClassVar, Literal
 
-import scipy.interpolate as sci
 import numpy as np
-import spacecoords.linalg as linalg
+import scipy.interpolate as sci
+from spacecoords import linalg
 
 from ..beam import Beam, get_and_validate_k_shape
 from ..types import NDArray_3, NDArray_3xN, NDArray_N, Parameters
@@ -71,11 +68,3 @@ class MeasuredAzimuthallySymmetric(Beam[MeasuredAzimuthallySymmetricParams]):
                 f"{InterpMethods} are avalible",
             )
         return g
-
-    def copy(self):
-        return MeasuredAzimuthallySymmetric(
-            off_axis_angle=copy.deepcopy(self.off_axis_angle),
-            gains=copy.deepcopy(self.gains),
-            interpolation_method=self.interpolation_method,
-            degrees=self.degrees,
-        )

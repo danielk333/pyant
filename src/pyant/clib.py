@@ -1,8 +1,8 @@
-"""python-interface to c-library beam
-"""
-import sysconfig
-import pathlib
+"""python-interface to c-library beam"""
+
 import ctypes
+import pathlib
+import sysconfig
 
 # Load the C-lib
 suffix = sysconfig.get_config_var("EXT_SUFFIX")
